@@ -5,7 +5,8 @@ index page plus one page per table).
 
 JSON stays the primary output (the rest of ForenziQ reads it); these are copies for the
 examiner. A "table" is a top-level *.json file holding a list of objects; nested values
-are written as JSON text. backup_inventory.json is exported from its 'categories' list.
+are written as JSON text. Text a spreadsheet would execute as a formula is stored as
+literal text (XLSX: string cell type, CSV: leading apostrophe). backup_inventory.json is exported from its 'categories' list.
 """
 from __future__ import annotations
 
@@ -20,6 +21,15 @@ EXPORT_FORMATS = ("csv", "xlsx", "html")
 _SKIP = {"import_summary.json"}
 _XLSX_CELL_MAX = 32767
 _ILLEGAL_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+# Text a spreadsheet would run as a formula. "+"/"-" only when not followed by a digit,
+# space, "(" or "." so phone numbers and negative numbers stay untouched.
+_CSV_FORMULA = re.compile(r"^(?:[=@\t\r]|[+-](?=[^\d\s(.]))")
+
+
+def _csv_cell(v) -> str:
+    """CSV value that opens as literal text in Excel/LibreOffice (no formula injection)."""
+    s = _cell(v)
+    return "'" + s if _CSV_FORMULA.match(s) else s
 
 
 def _tables(output_dir: Path) -> list[tuple[str, list[dict]]]:
@@ -77,7 +87,7 @@ def export_tables(output_dir: str | Path, formats, log: Callable[[str], None] = 
                 w = csv.writer(fh)
                 w.writerow(cols)
                 for r in rows:
-                    w.writerow([_cell(r.get(c)) for c in cols])
+                    w.writerow([_csv_cell(r.get(c)) for c in cols])
         done["csv"] = str(d)
         log(f"  📄 CSV: {len(tables)} → {d}")
 
@@ -112,6 +122,9 @@ def export_tables(output_dir: str | Path, formats, log: Callable[[str], None] = 
                     v = r.get(c)
                     if not isinstance(v, (int, float)) or isinstance(v, bool):
                         v = _ILLEGAL_XML.sub("", _cell(v))[:_XLSX_CELL_MAX]
+                        if v.startswith("="):          # text from the phone, never a formula
+                            v = WriteOnlyCell(ws, value=v)
+                            v.data_type = "s"
                     vals.append(v)
                 ws.append(vals)
         path = output_dir / "ForenziQ_export.xlsx"

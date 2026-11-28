@@ -24,6 +24,9 @@ def write_name_numbers_xlsx(grouped: list[tuple[str, list[str]]], path: str) -> 
         cell.alignment = Alignment(vertical="center")
     for name, nums in grouped:
         ws.append([name] + list(nums))
+        for cell in ws[ws.max_row]:
+            if isinstance(cell.value, str) and cell.value.startswith("="):
+                cell.data_type = "s"        # text from the phone, never a formula
     # numbers as text – keeps leading "+" / "00" and prevents Excel from turning them into floats
     for row in ws.iter_rows(min_row=2, min_col=2):
         for cell in row:

@@ -274,7 +274,7 @@
   "core.contacts_xlsx": {
    "module": "core.contacts_xlsx",
    "path": "core/contacts_xlsx.py",
-   "lines": 38,
+   "lines": 41,
    "doc": "core/contacts_xlsx.py — contacts as a simple Excel sheet: name + numbers only.",
    "classes": [],
    "functions": [
@@ -297,7 +297,7 @@
   "core.export_formats": {
    "module": "core.export_formats",
    "path": "core/export_formats.py",
-   "lines": 153,
+   "lines": 166,
    "doc": "core/export_formats.py — export the JSON tables of an import into the formats the user",
    "classes": [],
    "functions": [
@@ -1443,6 +1443,27 @@
     "test_subpackages_are_self_contained",
     "test_no_import_cycles",
     "test_architecture_docs_are_current"
+   ],
+   "group": "tests"
+  },
+  "tests.test_evidence_and_exports": {
+   "module": "tests.test_evidence_and_exports",
+   "path": "tests/test_evidence_and_exports.py",
+   "lines": 163,
+   "doc": "Evidence manifest (chain of custody) and CSV/XLSX/HTML table exports.",
+   "classes": [],
+   "functions": [
+    "case_dir",
+    "test_manifest_records_exact_hashes",
+    "test_verify_intact",
+    "test_verify_detects_tampering",
+    "test_verify_without_or_with_broken_manifest",
+    "export_dir",
+    "test_csv_export",
+    "test_xlsx_export_keeps_text_literal",
+    "test_html_export_escapes",
+    "test_export_nothing_requested",
+    "test_contacts_xlsx_literal"
    ],
    "group": "tests"
   },
@@ -2956,6 +2977,33 @@
    ]
   },
   {
+   "src": "tests.test_evidence_and_exports",
+   "dst": "core.contacts_xlsx",
+   "lazy": true,
+   "lines": [
+    157
+   ]
+  },
+  {
+   "src": "tests.test_evidence_and_exports",
+   "dst": "core.evidence",
+   "lazy": false,
+   "lines": [
+    9,
+    9,
+    9,
+    9
+   ]
+  },
+  {
+   "src": "tests.test_evidence_and_exports",
+   "dst": "core.export_formats",
+   "lazy": false,
+   "lines": [
+    10
+   ]
+  },
+  {
    "src": "tests.test_ios_backup",
    "dst": "core.ios_backup_crypto",
    "lazy": false,
@@ -3224,6 +3272,7 @@
    "core.contacts_xlsx",
    "core.export_formats",
    "core.report",
+   "tests.test_evidence_and_exports",
    "tests.test_smartswitch"
   ],
   "paramiko": [
@@ -3240,6 +3289,7 @@
    "tests.conftest",
    "tests.test_adump",
    "tests.test_architecture",
+   "tests.test_evidence_and_exports",
    "tests.test_ios_backup",
    "tests.test_leapp",
    "tests.test_smartswitch"
