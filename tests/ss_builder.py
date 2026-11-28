@@ -166,7 +166,7 @@ def build_mobile(base: str, password: str = "") -> str:
     put("SmartSwitchBackupInf.bk", json.dumps({"device_name": "SM-A536B", "display_name": "Test A53",
                                                "date": "1767348000000", "size": 12345}).encode())
     put("SmartSwitchBackup.enc" if password else "SmartSwitchBackup.bk", enc_with(key, json.dumps({
-        "IMEI": "000000000000000", "ModelName": "SM-A536B", "OsVer": "14", "Dummy": "x",
+        "IMEI": "000000000000000", "ModelName": "SM-A536B", "OsVer": "34", "OneUiVer": "60100", "Dummy": "x",
         "AccountInfos": {"Accounts": [{"Type": "com.google", "Name": "test@example.com"}]},
         "IsApp": [{"Name": "CONTACT"}]}).encode()))
     put("PathMap.json", b'{"s1":"/data/user/0/com.sec.android.easyMover/files/SmartSwitch/tmp/CALLLOG"}')

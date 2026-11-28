@@ -311,6 +311,7 @@ def test_import_results_reports_and_timeline(tmp_path):
             "inventory", "app_usage"} <= mods
     assert all(r.success and r.count == len(r.data) for r in results)
     assert info["model"] == "SM-A536B" and info["imei"] == "000000000000000"
+    assert info["manufacturer"] == "Samsung" and info["android"] == "14 (API 34)"
     media = next(r for r in results if r.module == "media")
     assert os.path.isdir(media.file_path)                   # Results shows the gallery
 

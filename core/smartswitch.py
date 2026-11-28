@@ -1055,6 +1055,18 @@ def is_samsung_notes_db(conn: sqlite3.Connection) -> bool:
         return False
 
 
+def _note_text(v) -> str:
+    """Text of a Samsung Notes column; binary values only when they are readable text."""
+    if isinstance(v, bytes):
+        try:
+            v = v.decode("utf-8")
+        except UnicodeDecodeError:
+            return ""
+        if not v.strip() or not v.replace("\n", "").isprintable():
+            return ""
+    return str(v).strip() if v else ""
+
+
 def samsung_notes(conn: sqlite3.Connection) -> list[dict]:
     """Samsung Notes from its database sdoc.db (SAMSUNGNOTE/sdoc.bk →
     SmartSwitchRestoreDB/): title, plain text (strippedContent; text_search as fallback),
@@ -1092,11 +1104,12 @@ def samsung_notes(conn: sqlite3.Connection) -> list[dict]:
         for r in conn.execute("SELECT * FROM sdoc ORDER BY lastModifiedAt DESC"):
             d = dict(r)
             uuid = d.get("UUID")
-            text = d.get("strippedContent") or search.get(uuid) or ""
-            if isinstance(text, bytes):
-                text = text.decode("utf-8", "replace")
-            title = next((d.get(k) for k in ("title", "displayTitle", "recommendedTitle")
-                          if k in cols and d.get(k)), "")
+            text = _note_text(d.get("strippedContent")) or _note_text(search.get(uuid))
+            # displayTitle may be a binary structure (01 00 00 … for "no title"):
+            # only readable text counts
+            title = next((v for v in (_note_text(d.get(k)) for k in
+                                      ("title", "displayTitle", "recommendedTitle") if k in cols)
+                          if v), "")
             ex = extra.get(uuid, {})
             out.append({
                 "title": str(title).strip(), "content": str(text).strip(),

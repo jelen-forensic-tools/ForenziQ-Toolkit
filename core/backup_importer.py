@@ -2164,6 +2164,11 @@ def _rs_label(table: str) -> str:
     return t(key) if has(key) else f"Samsung – {table}"
 
 
+_ANDROID_API = {21: "5.0", 22: "5.1", 23: "6", 24: "7.0", 25: "7.1", 26: "8.0", 27: "8.1",
+                28: "9", 29: "10", 30: "11", 31: "12", 32: "12L", 33: "13", 34: "14",
+                35: "15", 36: "16", 37: "17"}
+
+
 def device_info_from_summary(summary: dict) -> dict:
     """Device details for the reports from import_summary.json (Smart Switch backup
     information: model, IMEI, Android / One UI version…)."""
@@ -2181,9 +2186,12 @@ def device_info_from_summary(summary: dict) -> dict:
                 info[key] = str(v)
                 return
 
-    put("manufacturer", "BrandName", "Vendor", "Manufacturer")
-    put("model", "ModelName", "Model", "display_name", "DisplayName")
-    put("device_name", "device_name", "DeviceName", "display_name")
+    # BrandName of Smart Switch is the marketing name ("Galaxy A53 5G"), not the maker
+    put("manufacturer", "Manufacturer", "Vendor")
+    if ss and info.get("manufacturer", "").lower() in ("", "samsung"):
+        info["manufacturer"] = "Samsung"
+    put("model", "ModelName", "Model", "device_name")
+    put("device_name", "BrandName", "display_name", "DisplayName", "DeviceName")
     put("android", "OsVer", "OSVersion", "AndroidVersion")
     put("one_ui", "OneUiVer")
     put("imei", "IMEI", "Imei")
@@ -2191,6 +2199,13 @@ def device_info_from_summary(summary: dict) -> dict:
     put("product_code", "ProductCode")
     put("sales_code", "SalesCode")
     put("backup_date", "date", "BackupDate")
+    # Smart Switch stores the API level (34) and One UI as 60100 – shown as people know them
+    api = info.get("android", "")
+    if api.isdigit() and int(api) in _ANDROID_API:
+        info["android"] = f"{_ANDROID_API[int(api)]} (API {api})"
+    ui = info.get("one_ui", "")
+    if ui.isdigit() and len(ui) == 5:
+        info["one_ui"] = f'{int(ui) // 10000}.{int(ui) // 100 % 100}'
     if summary.get("format_name"):
         info["backup_format"] = summary["format_name"]
     if summary.get("source"):

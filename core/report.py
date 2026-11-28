@@ -141,6 +141,20 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
         else:
             _reg[alias] = fallback
     F, FB, FI = _reg["R"], _reg["B"], _reg["I"]
+    from . import report_columns as rc
+
+    # Characters the body font has no glyph for (emoji, rare symbols) would print as
+    # boxes – they are left out of the PDF (the HTML report and the data keep them).
+    try:
+        _glyphs = set(pdfmetrics.getFont(F).face.charToGlyph)
+    except Exception:
+        _glyphs = None
+
+    def _clean(s) -> str:
+        s = str(s)
+        if _glyphs is not None:
+            s = "".join(c for c in s if ord(c) in _glyphs or c in " \t")
+        return _xml_escape(s)
 
     # ── Colour palette (professional, dark blue) ──────────────────────────────
     C_NAVY    = colors.HexColor("#0d2149")   # cover background, section headers
@@ -391,13 +405,9 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
             (t("ev.f_org"), org),
             (t("ev.f_note"), case_note),
         ]))
-    story.append(_cover_block(t("rpt.device_summary"), [
-        (t("rpt.f_manufacturer"), manufacturer),
-        ("Model", model),
-        (t("rpt.f_android"), android),
-        (t("rpt.f_serial"), serial),
-        ("IMEI", imei),
-    ]))
+    story.append(_cover_block(t("rpt.device_summary"),
+                              [(lbl, _clean(v)) for lbl, v in rc.device_rows(device_info, True)]
+                              or [("Model", "N/A")]))
     story.append(Spacer(1, 0.4 * cm))
     story.append(Paragraph(t("rpt.generated").format(ts=timestamp),
                            _st("cgen", size=8, color=C_MUTED, after=0)))
@@ -452,21 +462,13 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
     story.append(stats)
     story.append(Spacer(1, 0.5 * cm))
 
-    dev_fields = [
-        (t("rpt.f_manufacturer"), manufacturer), ("Model", model),
-        (t("rpt.f_android"), android), ("SDK", device_info.get("sdk", "N/A")),
-        (t("rpt.f_serial"), serial), ("IMEI", imei),
-        (t("rpt.f_patch"), device_info.get("security_patch", "N/A")),
-        (t("rpt.f_battery"), device_info.get("battery", "N/A")),
-        ("Brand", device_info.get("brand", "N/A")),
-        ("Build ID", device_info.get("build", "N/A")),
-    ]
+    dev_fields = rc.device_rows(device_info) or [("Model", "N/A")]
     dev_rows = []
     for i in range(0, len(dev_fields), 2):
         l = dev_fields[i]
         r2 = dev_fields[i + 1] if i + 1 < len(dev_fields) else ("", "")
-        dev_rows.append([Paragraph(l[0], s_hdr), Paragraph(str(l[1]), s_cell),
-                         Paragraph(r2[0], s_hdr), Paragraph(str(r2[1]), s_cell)])
+        dev_rows.append([Paragraph(_clean(l[0]), s_hdr), Paragraph(_clean(l[1]), s_cell),
+                         Paragraph(_clean(r2[0]), s_hdr), Paragraph(_clean(r2[1]), s_cell)])
     dev_tbl = Table(dev_rows, colWidths=[3.6 * cm, CONTENT_W / 2 - 3.6 * cm,
                                          3.6 * cm, CONTENT_W / 2 - 3.6 * cm], hAlign="LEFT")
     dev_tbl.setStyle(TableStyle([
@@ -485,9 +487,9 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
     story.append(Paragraph(t("rpt.summary"), s_sec0))
     sum_rows = [[Paragraph(t("rpt.col_module"), s_hdr), Paragraph(t("rpt.col_status"), s_hdr),
                  Paragraph(t("rpt.col_records"), s_hdr), Paragraph(t("rpt.col_note"), s_hdr)]]
-    for r in results:
+    for r in [x for _g, rs in rc.grouped(results) for x in rs]:
         sum_rows.append([
-            Paragraph(r.label, s_cell),
+            Paragraph(_clean(r.label), s_cell),
             Paragraph("OK" if r.success else t("rpt.status_err"), s_ok if r.success else s_err),
             Paragraph(f"{r.count:,}" if r.success else "", s_cell),
             Paragraph("" if r.success else r.error[:80], s_cell),
@@ -506,25 +508,41 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION: Extracted data (parent) + individual modules (children)
     # ══════════════════════════════════════════════════════════════════════════
-    def _data_table(data_list):
+    s_tcell = _st("tc", size=7.5, color=C_TEXT, after=0, leading=9.6)
+    s_thdr = _st("th", font=FB, size=7.5, color=C_WHITE, after=0, leading=9.6)
+
+    def _data_table(r, data_list, max_rows):
+        """Readable table: chosen columns, widths by content, always page-wide."""
         if not data_list:
             return None
-        sample = data_list[0]
-        keys = [k for k in sample.keys() if not any(x in k.lower() for x in ("raw", "blob"))]
-        if not keys:
-            keys = list(sample.keys())
-        n = len(keys)
-        col_w = [max(1.8 * cm, min(CONTENT_W / n, 8 * cm))] * n
-        rows = [[Paragraph(field_label(k), s_hdr) for k in keys]]
-        for rec in data_list[:MAX_ROWS_PDF]:
-            rows.append([Paragraph(str(rec.get(k, ""))[:180], s_cell) for k in keys])
-        tbl = Table(rows, colWidths=col_w, repeatRows=1, hAlign="LEFT")
+        if not isinstance(data_list[0], dict):
+            data_list = [{"value": v} for v in data_list]
+        cols = rc.columns(r, data_list)
+        if not cols:
+            return None
+        # date + time columns get a fixed width that fits "2026-01-31 23:59:59" on one
+        # line; the others share the rest by their weights
+        time_w = 3.05 * cm
+        n_time = sum(1 for f, _l, _w in cols if rc.is_time(f))
+        if n_time == len(cols) or n_time * time_w > CONTENT_W * 0.6:
+            n_time = 0
+        rest = CONTENT_W - n_time * time_w
+        total_w = sum(w for f, _l, w in cols if not (n_time and rc.is_time(f))) or 1
+        widths = [time_w if n_time and rc.is_time(f) else rest * w / total_w
+                  for f, _l, w in cols]
+        rows = [[Paragraph(_clean(lbl), s_thdr) for _f, lbl, _w in cols]]
+        for rec in data_list[:max_rows]:
+            rows.append([Paragraph(_clean(rc.cell(rec, f)), s_tcell) for f, _l, _w in cols])
+        tbl = Table(rows, colWidths=widths, repeatRows=1, hAlign="LEFT")
         tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), C_BLUE_L),
+            ("BACKGROUND", (0, 0), (-1, 0), C_NAVY),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [C_ROW_W, C_ROW_ALT]),
-            ("GRID", (0, 0), (-1, -1), 0.3, C_BORDER), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.3, C_BORDER),
+            ("BOX", (0, 0), (-1, -1), 0.4, C_BORDER),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, 0), 5), ("BOTTOMPADDING", (0, 0), (-1, 0), 5),
         ]))
         return tbl
 
@@ -584,23 +602,25 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
         return out
 
     data_results = [r for r in results if r.success and r.data]
-    if data_results:
-        story.append(PageBreak())
-        story.append(Paragraph(t("rpt.sec_data"), s_sec0))
+    s_count = _st("cnt", size=8, color=C_MUTED, after=5, leading=10)
 
-    for r in data_results:
-        head = Paragraph(r.label, s_sec1)
-        block = [head]
+    def _result_block(r, max_rows):
+        block = [Paragraph(_clean(r.label), s_sec1),
+                 Paragraph(f"{r.count:,} {t('rpt.js_records')}", s_count)]
         if isinstance(r.data, list) and r.data:
-            tbl = _data_table(r.data)
+            tbl = _data_table(r, r.data, max_rows)
             if tbl:
                 block.append(tbl)
-            if len(r.data) > MAX_ROWS_PDF:
-                block.append(Paragraph(
-                    t("rpt.truncated").format(shown=MAX_ROWS_PDF, total=len(r.data)), s_body))
+            if len(r.data) > max_rows:
+                note = t("rpt.truncated").format(shown=max_rows, total=len(r.data))
+                if getattr(r, "file_path", "") and os.path.isfile(r.file_path):
+                    note += "  " + t("rpt.full_data").format(file=os.path.basename(r.file_path))
+                block.append(Spacer(1, 3))
+                block.append(Paragraph(_clean(note), s_body))
         elif isinstance(r.data, dict):
-            kv = [[Paragraph(field_label(k), s_hdr), Paragraph(str(v)[:300], s_cell)]
-                  for k, v in r.data.items()]
+            kv = [[Paragraph(_clean(field_label(k)), s_hdr),
+                   Paragraph(_clean(rc.fmt(k, v, 300)), s_cell)]
+                  for k, v in r.data.items() if v not in (None, "", [], {})]
             if kv:
                 kv_tbl = Table(kv, colWidths=[5 * cm, CONTENT_W - 5 * cm], hAlign="LEFT")
                 kv_tbl.setStyle(TableStyle([
@@ -612,10 +632,18 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
                 ]))
                 block.append(kv_tbl)
         block.extend(_gallery(_collect_photos(r, shown_photos)))
-        # keepWithNext keeps the module heading with its table (no KeepTogether → stable
-        # pagination and TOC).
-        story.extend(block)
-        story.append(Spacer(1, 10))
+        return block
+
+    # One section per group (Communication, Media, Device activity…), each on a new
+    # page; keepWithNext keeps a module heading with its table (no KeepTogether →
+    # stable pagination and TOC).
+    for group_key_label, members in rc.grouped(data_results):
+        story.append(PageBreak())
+        story.append(Paragraph(_clean(group_key_label), s_sec0))
+        for r in members:
+            group = rc.spec_of(r)[0]
+            story.extend(_result_block(r, rc.PDF_ROWS.get(group, MAX_ROWS_PDF)))
+            story.append(Spacer(1, 14))
 
     try:
         doc.multiBuild(story)
@@ -876,10 +904,9 @@ def generate_report(results: list, device_info: dict, output_dir: str,
             (t("ev.f_examiner"), ci["examiner"]), (t("ev.f_org"), ci["org"]),
             (t("ev.f_note"), ci["note"]),
         ]))
-    cover.append(kv_block(t("rpt.device_summary"), [
-        (t("rpt.f_manufacturer"), manufacturer), ("Model", model),
-        (t("rpt.f_android"), android), (t("rpt.f_serial"), serial), ("IMEI", imei),
-    ]))
+    from . import report_columns as rc
+    cover.append(kv_block(t("rpt.device_summary"),
+                          rc.device_rows(device_info, True) or [("Model", "N/A")]))
     cover.append(f'<div class="muted">{esc(t("rpt.generated").format(ts=timestamp))}</div>')
     cover.append('</section>')
 
@@ -887,15 +914,7 @@ def generate_report(results: list, device_info: dict, output_dir: str,
     def stat(num, label, cls):
         return f'<div class="stat {cls}"><div class="sn">{esc(num)}</div><div class="sl">{esc(label)}</div></div>'
 
-    dev_fields = [
-        (t("rpt.f_manufacturer"), manufacturer), ("Model", model),
-        (t("rpt.f_android"), android), ("SDK", device_info.get("sdk", "N/A")),
-        (t("rpt.f_serial"), serial), ("IMEI", imei),
-        (t("rpt.f_patch"), device_info.get("security_patch", "N/A")),
-        (t("rpt.f_battery"), device_info.get("battery", "N/A")),
-        ("Brand", device_info.get("brand", "N/A")),
-        ("Build ID", device_info.get("build", "N/A")),
-    ]
+    dev_fields = rc.device_rows(device_info) or [("Model", "N/A")]
     dev_rows = ""
     for i in range(0, len(dev_fields), 2):
         l = dev_fields[i]
@@ -914,7 +933,9 @@ def generate_report(results: list, device_info: dict, output_dir: str,
 
     # ── Extraction summary ────────────────────────────────────────────────────
     sum_rows = ""
-    for i, r in enumerate(results):
+    order = {id(r): i for i, r in enumerate(results)}
+    for r in [x for _g, rs in rc.grouped(results) for x in rs]:
+        i = order[id(r)]
         name = (f'<a href="#mod-{i}">{esc(r.label)}</a>' if r.success and r.data
                 else esc(r.label))
         status = ('<span class="ok">OK</span>' if r.success
@@ -961,16 +982,15 @@ def generate_report(results: list, device_info: dict, output_dir: str,
             out += (f'<p class="muted">{esc(t("rpt.gallery_truncated").format(shown=MAX_THUMBS, total=total))}</p>')
         return out
 
-    for i, r in data_results:
-        toc_mods.append(f'<li><a href="#mod-{i}">{esc(r.label)}</a></li>')
+    def module_html(i, r) -> str:
         body = ""
         if isinstance(r.data, list) and r.data and isinstance(r.data[0], dict):
-            keys = [k for k in r.data[0].keys() if not any(x in k.lower() for x in ("raw", "blob"))] \
-                or list(r.data[0].keys())
+            # the same readable columns and values as the PDF (all rows; the JSON,
+            # Excel and CSV outputs keep every field)
+            cols = rc.columns(r, r.data)
             js_tables[i] = {
-                "columns": [field_label(k) for k in keys],
-                "rows": [[str(rec.get(k, "")) if isinstance(rec, dict) else "" for k in keys]
-                         for rec in r.data],
+                "columns": [lbl for _f, lbl, _w in cols],
+                "rows": [[rc.cell(rec, f) for f, _l, _w in cols] for rec in r.data],
             }
             body = f'<div class="dtable" data-mod="{i}"></div>'
         elif isinstance(r.data, list):
@@ -978,26 +998,34 @@ def generate_report(results: list, device_info: dict, output_dir: str,
                             "rows": [[str(v)] for v in r.data]}
             body = f'<div class="dtable" data-mod="{i}"></div>'
         elif isinstance(r.data, dict):
-            trs = "".join(f"<tr><th>{esc(field_label(k))}</th><td>{esc(str(v)[:2000])}</td></tr>"
-                          for k, v in r.data.items())
+            trs = "".join(f"<tr><th>{esc(field_label(k))}</th><td>{esc(rc.fmt(k, v, 2000))}</td></tr>"
+                          for k, v in r.data.items() if v not in (None, "", [], {}))
             body = f'<table class="kv">{trs}</table>'
         body += gallery(_collect_photos(r, shown_photos))
-        mod_html.append(f'<section class="module" id="mod-{i}"><h3>{esc(r.label)}'
-                        f'<span class="cnt">{r.count:,} {esc(t("rpt.js_records"))}</span></h3>'
-                        f'{body}</section>')
+        return (f'<section class="module" id="mod-{i}"><h3>{esc(r.label)}'
+                f'<span class="cnt">{r.count:,} {esc(t("rpt.js_records"))}</span></h3>'
+                f'{body}</section>')
 
-    data_sec = ""
-    if data_results:
-        data_sec = (f'<section id="sec-data" class="pb"><h2>{esc(t("rpt.sec_data"))}</h2>'
-                    + "".join(mod_html) + "</section>")
+    # one section per group (Communication, Media, Device activity…)
+    order = {id(r): i for i, r in data_results}
+    group_secs = []
+    for g, (group_label, members) in enumerate(rc.grouped([r for _i, r in data_results])):
+        items = []
+        for r in members:
+            i = order[id(r)]
+            mod_html.append(module_html(i, r))
+            items.append(f'<li><a href="#mod-{i}">{esc(r.label)}</a></li>')
+        toc_mods.append(f'<li><a href="#grp-{g}">{esc(group_label)}</a><ol>{"".join(items)}</ol></li>')
+        group_secs.append(f'<section id="grp-{g}" class="pb"><h2>{esc(group_label)}</h2>'
+                          + "".join(mod_html) + "</section>")
+        mod_html.clear()
+    data_sec = "".join(group_secs)
 
     # ── Table of contents ─────────────────────────────────────────────────────
     toc = (f'<nav class="toc pb"><h2>{esc(t("rpt.toc"))}</h2><ol>'
            f'<li><a href="#sec-device">{esc(t("rpt.device_info"))}</a></li>'
            f'<li><a href="#sec-summary">{esc(t("rpt.summary"))}</a></li>')
-    if data_results:
-        toc += (f'<li><a href="#sec-data">{esc(t("rpt.sec_data"))}</a>'
-                f'<ol>{"".join(toc_mods)}</ol></li>')
+    toc += "".join(toc_mods)
     toc += "</ol></nav>"
 
     js_data = json.dumps(js_tables, ensure_ascii=False).replace("</", "<\\/")
