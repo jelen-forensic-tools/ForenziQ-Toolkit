@@ -19,19 +19,19 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import sqlite3
 import tarfile
 import threading
-import xml.etree.ElementTree as ET
 import zipfile
-import zlib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 from core.i18n import t
+from core import backup_parsers as bp
+from core.android_ab import (AbPasswordRequired, AbWrongPassword, ab_is_encrypted,
+                             extract_android_backup, find_ab_offset)
 from core.pathsafe import safe_extract_tar
 
 
@@ -117,267 +117,6 @@ class ImportResult:
     elapsed: float = 0.0
 
 
-# ── Helper functions ──────────────────────────────────────────────────────────
-
-def _ts_to_str(ts) -> str:
-    """Convert a Unix timestamp (ms or s) to a human-readable string."""
-    if not ts:
-        return ""
-    try:
-        v = int(ts)
-        if v > 1_000_000_000_000:
-            v //= 1000
-        return datetime.fromtimestamp(v).strftime("%Y-%m-%d %H:%M:%S")
-    except Exception:
-        return str(ts)
-
-
-def _chrome_ts(ts) -> str:
-    """Convert a WebKit/Chrome timestamp (microseconds since 1601-01-01) to a string."""
-    if not ts:
-        return ""
-    try:
-        v = int(ts)
-        # WebKit epoch starts 1601-01-01; 11644473600 s between then and Unix epoch
-        unix = v / 1_000_000 - 11644473600
-        if unix <= 0:
-            return ""
-        return datetime.fromtimestamp(unix).strftime("%Y-%m-%d %H:%M:%S")
-    except Exception:
-        return str(ts)
-
-
-def _vcf_lines(text: str) -> list[str]:
-    """Unfold vCard lines: RFC folding (leading space) and quoted-printable soft breaks."""
-    out: list[str] = []
-    for raw in text.splitlines():
-        if out and raw[:1] in (" ", "\t") and not raw.strip().upper().startswith(("BEGIN:", "END:")):
-            out[-1] += raw[1:]
-        elif out and out[-1].endswith("=") and "QUOTED-PRINTABLE" in out[-1].upper():
-            out[-1] = out[-1][:-1] + raw.strip()
-        else:
-            out.append(raw)
-    return out
-
-
-def _vcf_value(key_part: str, val: str) -> str:
-    """Decode a vCard value (ENCODING=QUOTED-PRINTABLE / B, CHARSET=…)."""
-    params = key_part.upper()
-    charset = "utf-8"
-    m = re.search(r"CHARSET=([\w-]+)", params)
-    if m:
-        charset = m.group(1).lower()
-    try:
-        if "QUOTED-PRINTABLE" in params:
-            import quopri
-            return quopri.decodestring(val.encode("ascii", "replace")).decode(charset, "replace")
-        if "ENCODING=B" in params or "ENCODING=BASE64" in params:
-            import base64
-            return base64.b64decode(val).decode(charset, "replace")
-    except (LookupError, ValueError):
-        pass
-    return val
-
-
-def _parse_vcf(text: str) -> list[dict]:
-    """Minimal vCard 2.1 / 3.0 file parser."""
-    contacts: list[dict] = []
-    cur: dict | None = None
-
-    for raw_line in _vcf_lines(text):
-        line = raw_line.strip()
-
-        if line.upper() == "BEGIN:VCARD":
-            cur = {"name": "", "phone": [], "email": []}
-        elif line.upper() == "END:VCARD":
-            if cur and (cur["name"] or cur["phone"]):
-                contacts.append(cur)
-            cur = None
-        elif cur is None:
-            continue
-        elif ":" not in line:
-            continue
-        else:
-            key_part, _, val = line.partition(":")
-            val = _vcf_value(key_part, val)
-            key_upper = key_part.upper().split(";")[0].split(".")[-1]
-            if key_upper == "FN":
-                cur["name"] = val.strip()
-            elif key_upper == "N" and not cur["name"]:
-                parts = val.split(";")
-                cur["name"] = " ".join(p.strip() for p in parts[:2] if p.strip())
-            elif key_upper == "TEL":
-                cur["phone"].append(val.strip())
-            elif key_upper == "EMAIL":
-                cur["email"].append(val.strip())
-
-    return contacts
-
-
-# ── Android backup (.ab) – also embedded in MIUI .bak files ───────────────────
-
-AB_MAGIC = b"ANDROID BACKUP\n"
-_AB_CHUNK = 1 << 20
-
-
-class AbPasswordRequired(Exception):
-    """The Android backup is encrypted and no password was given."""
-
-
-class AbWrongPassword(Exception):
-    """The Android backup password is wrong."""
-
-
-def find_ab_offset(path: Path, limit: int = 65536) -> int:
-    """Offset of the 'ANDROID BACKUP' header within the first bytes of a file, or -1.
-
-    A plain .ab starts with it (offset 0); a MIUI .bak has its own short text
-    header first, followed by a regular Android backup stream.
-    """
-    try:
-        with open(path, "rb") as f:
-            head = f.read(limit)
-    except OSError:
-        return -1
-    return head.find(AB_MAGIC)
-
-
-def ab_is_encrypted(path: Path) -> bool:
-    """True if the file contains an Android backup stream encrypted with a password."""
-    off = find_ab_offset(path)
-    if off < 0:
-        return False
-    try:
-        with open(path, "rb") as f:
-            f.seek(off)
-            lines = [f.readline() for _ in range(4)]
-        return lines[3].strip() not in (b"none", b"")
-    except OSError:
-        return False
-
-
-def _aes_cbc_decrypt_unpad(key: bytes, iv: bytes, data: bytes) -> bytes:
-    from cryptography.hazmat.primitives import padding
-    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-    dec = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
-    raw = dec.update(data) + dec.finalize()
-    unpadder = padding.PKCS7(128).unpadder()
-    return unpadder.update(raw) + unpadder.finalize()
-
-
-def extract_android_backup(src: Path, offset: int, tar_out: Path,
-                           password: str = "",
-                           stopped: Optional[Callable[[], bool]] = None) -> dict:
-    """Convert an Android backup stream (at `offset` in `src`) into a plain tar file.
-
-    Format (Android BackupManagerService):
-        ANDROID BACKUP\\n <version>\\n <compressed 0|1>\\n <encryption none|AES-256>\\n
-        [AES-256 only: user salt hex, checksum salt hex, PBKDF2 rounds,
-                       user key IV hex, encrypted master key blob hex – one per line]
-        body = [AES-256-CBC(master key)] ( [zlib deflate] ( tar ) )
-
-    The password key is PBKDF2-HMAC-SHA1(password, user salt, rounds, 32 bytes)
-    (UTF-8 password bytes for format version ≥ 2, low 8 bits per char for v1);
-    it decrypts the blob [len][master IV][len][master key][len][checksum].
-    The body is processed in chunks, so multi-GB backups do not need much memory.
-    Raises AbPasswordRequired / AbWrongPassword / ValueError.
-    """
-    import hashlib
-    with open(src, "rb") as f:
-        f.seek(offset)
-        if f.readline() != AB_MAGIC:
-            raise ValueError("not an Android backup stream")
-        try:
-            version = int(f.readline().strip() or b"0")
-        except ValueError:
-            version = 0
-        compressed = f.readline().strip() == b"1"
-        encryption = f.readline().strip().decode("ascii", "replace")
-
-        decryptor = unpadder = None
-        if encryption == "AES-256":
-            try:
-                user_salt = bytes.fromhex(f.readline().strip().decode())
-                f.readline()                                   # checksum salt (not needed)
-                rounds = int(f.readline().strip())
-                user_iv = bytes.fromhex(f.readline().strip().decode())
-                mk_blob = bytes.fromhex(f.readline().strip().decode())
-            except ValueError as e:
-                raise ValueError(f"damaged encryption header: {e}")
-            if not password:
-                raise AbPasswordRequired()
-            if version >= 2:
-                pw = password.encode("utf-8")
-            else:
-                pw = bytes(ord(c) & 0xFF for c in password)
-            user_key = hashlib.pbkdf2_hmac("sha1", pw, user_salt, rounds, 32)
-            try:
-                blob = _aes_cbc_decrypt_unpad(user_key, user_iv, mk_blob)
-                iv_len = blob[0]
-                mk_iv = blob[1:1 + iv_len]
-                mk_len = blob[1 + iv_len]
-                mk = blob[2 + iv_len:2 + iv_len + mk_len]
-            except (ValueError, IndexError):
-                raise AbWrongPassword()
-            if iv_len != 16 or mk_len != 32 or len(mk) != 32:
-                raise AbWrongPassword()
-            from cryptography.hazmat.primitives import padding
-            from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-            decryptor = Cipher(algorithms.AES(mk), modes.CBC(mk_iv)).decryptor()
-            unpadder = padding.PKCS7(128).unpadder()
-        elif encryption not in ("none", ""):
-            raise ValueError(f"unsupported encryption: {encryption}")
-
-        inflater = None
-        first = True
-        with open(tar_out, "wb") as out:
-            while True:
-                if stopped and stopped():
-                    raise ValueError("stopped")
-                chunk = f.read(_AB_CHUNK)
-                if not chunk:
-                    break
-                if decryptor:
-                    chunk = unpadder.update(decryptor.update(chunk))
-                if compressed and chunk:
-                    if first:
-                        # Android writes a zlib stream (header 0x78); accept raw deflate too
-                        inflater = zlib.decompressobj() if chunk[0] == 0x78 else zlib.decompressobj(-15)
-                        first = False
-                    chunk = inflater.decompress(chunk)
-                out.write(chunk)
-            tail = b""
-            if decryptor:
-                try:
-                    tail = unpadder.update(decryptor.finalize()) + unpadder.finalize()
-                except ValueError:
-                    raise ValueError("damaged backup (decryption padding)")
-            if compressed:
-                if inflater is None:
-                    inflater = zlib.decompressobj() if tail[:1] == b"\x78" else zlib.decompressobj(-15)
-                tail = inflater.decompress(tail) + inflater.flush()
-            out.write(tail)
-    return {"version": version, "compressed": compressed, "encryption": encryption or "none"}
-
-
-def _open_db(path: Path) -> Optional[sqlite3.Connection]:
-    try:
-        conn = sqlite3.connect(str(path))
-        conn.row_factory = sqlite3.Row
-        return conn
-    except Exception:
-        return None
-
-
-def _safe_query(conn: sqlite3.Connection, sql: str, params=()) -> list:
-    try:
-        return conn.execute(sql, params).fetchall()
-    except Exception:
-        return []
-
-
-# Files of a Smart Switch backup folder that a user may pick instead of the folder:
-# the info files of the phone app (SD card / USB) and of Smart Switch PC / Mac
 _SS_ENTRY_FILES = ("smartswitchbackup.bk", "smartswitchbackup.enc", "smartswitchbackupinf.bk",
                    "smartswitchbackupinfo.bk", "smartswitchbackup.json", "backuphistoryinfo.xml")
 
@@ -947,494 +686,6 @@ class BackupImporter:
                     return f
         return None
 
-    # ── Parsers: Contacts ─────────────────────────────────────────────────────
-
-    def _contacts_from_db(self, db: Path) -> list[dict]:
-        conn = _open_db(db)
-        if not conn:
-            return []
-        contacts: list[dict] = []
-        try:
-            # Standard Android contacts2.db
-            rows = _safe_query(conn, """
-                SELECT r.display_name, d.data1, d.mimetype_id
-                FROM raw_contacts r
-                JOIN data d ON d.raw_contact_id = r._id
-                WHERE d.data1 IS NOT NULL
-            """)
-            grouped: dict[str, dict] = {}
-            for row in rows:
-                name = (row["display_name"] or "").strip()
-                val = (row["data1"] or "").strip()
-                mime = row["mimetype_id"]
-                if name not in grouped:
-                    grouped[name] = {"name": name, "phone": [], "email": []}
-                if mime in (5, 7):    # vnd.android.cursor.item/phone_v2
-                    grouped[name]["phone"].append(val)
-                elif mime in (1,):    # vnd.android.cursor.item/email_v2
-                    grouped[name]["email"].append(val)
-            contacts = list(grouped.values())
-
-            if not contacts:
-                # Simplified schema (some backup formats)
-                rows2 = _safe_query(conn, """
-                    SELECT display_name, data1
-                    FROM view_data
-                    WHERE data1 IS NOT NULL
-                """)
-                for row in rows2:
-                    contacts.append({
-                        "name": (row[0] or "").strip(),
-                        "phone": [(row[1] or "").strip()],
-                        "email": [],
-                    })
-        finally:
-            conn.close()
-        return contacts
-
-    def _contacts_from_vcf(self, vcf: Path) -> list[dict]:
-        try:
-            return _parse_vcf(vcf.read_text(encoding="utf-8", errors="replace"))
-        except Exception:
-            return []
-
-    def _contacts_from_huawei_xml(self, xml: Path) -> list[dict]:
-        contacts: list[dict] = []
-        try:
-            root = ET.parse(str(xml)).getroot()
-            for contact in root.iter("contact"):
-                name = (contact.findtext("name") or contact.get("name", "")).strip()
-                phones = [
-                    (p.text or p.get("value", "")).strip()
-                    for p in contact.findall(".//phone")
-                ]
-                emails = [
-                    (e.text or e.get("value", "")).strip()
-                    for e in contact.findall(".//email")
-                ]
-                if name or phones:
-                    contacts.append({"name": name, "phone": phones, "email": emails})
-        except Exception:
-            pass
-        return contacts
-
-    # ── Parsers: SMS ──────────────────────────────────────────────────────────
-
-    def _sms_from_db(self, db: Path) -> list[dict]:
-        conn = _open_db(db)
-        if not conn:
-            return []
-        sms: list[dict] = []
-        try:
-            rows = _safe_query(conn, """
-                SELECT address, date, type, body, read
-                FROM sms
-                ORDER BY date DESC
-            """)
-            for row in rows:
-                sms.append({
-                    "address": (row["address"] or "").strip(),
-                    "date":    _ts_to_str(row["date"]),
-                    "type":    "outgoing" if row["type"] == 2 else "incoming",
-                    "body":    (row["body"] or "").strip(),
-                    "read":    bool(row["read"]),
-                })
-        finally:
-            conn.close()
-        return sms
-
-    def _sms_from_xml(self, xml: Path) -> list[dict]:
-        """Huawei / standard XML SMS format."""
-        sms: list[dict] = []
-        try:
-            root = ET.parse(str(xml)).getroot()
-            for item in root.iter("sms"):
-                sms.append({
-                    "address": item.get("address", ""),
-                    "date":    _ts_to_str(item.get("date", "")),
-                    "type":    "outgoing" if item.get("type") == "2" else "incoming",
-                    "body":    item.get("body", ""),
-                    "read":    item.get("read", "1") == "1",
-                })
-        except Exception:
-            pass
-        return sms
-
-    def _sms_from_json(self, json_path: Path) -> list[dict]:
-        """Google Takeout / JSON SMS format."""
-        sms: list[dict] = []
-        try:
-            data = json.loads(json_path.read_text(encoding="utf-8"))
-            items = data if isinstance(data, list) else data.get("messages", data.get("sms", []))
-            for item in items:
-                # Only SMS-like items – skip e.g. Google Chat / Hangouts messages
-                if not isinstance(item, dict) or not (
-                        item.get("address") or item.get("sender_name") or item.get("phoneNumber")):
-                    continue
-                sms.append({
-                    "address": item.get("sender_name") or item.get("address", ""),
-                    "date":    item.get("date", "") or _ts_to_str(item.get("timestamp", "")),
-                    "type":    item.get("type", ""),
-                    "body":    item.get("text") or item.get("body", ""),
-                    "read":    True,
-                })
-        except Exception:
-            pass
-        return sms
-
-    # ── Parsers: Calls ────────────────────────────────────────────────────────
-
-    _CALL_TYPE_MAP = {1: "incoming", 2: "outgoing", 3: "missed",
-                      4: "missed", 5: "rejected"}
-
-    def _calls_from_db(self, db: Path) -> list[dict]:
-        conn = _open_db(db)
-        if not conn:
-            return []
-        calls: list[dict] = []
-        try:
-            rows = _safe_query(conn, """
-                SELECT number, date, duration, type, name
-                FROM calls
-                ORDER BY date DESC
-            """)
-            for row in rows:
-                calls.append({
-                    "number":   (row["number"] or "").strip(),
-                    "name":     (row["name"] or "").strip(),
-                    "date":     _ts_to_str(row["date"]),
-                    "duration": str(row["duration"] or 0) + " s",
-                    "type":     self._CALL_TYPE_MAP.get(row["type"], str(row["type"])),
-                })
-        finally:
-            conn.close()
-        return calls
-
-    def _calls_from_xml(self, xml: Path) -> list[dict]:
-        calls: list[dict] = []
-        try:
-            root = ET.parse(str(xml)).getroot()
-            for call in root.iter("call"):
-                t_raw = call.get("type", "")
-                calls.append({
-                    "number":   call.get("number", ""),
-                    "name":     call.get("name", ""),
-                    "date":     _ts_to_str(call.get("date", "")),
-                    "duration": call.get("duration", "0") + " s",
-                    "type":     self._CALL_TYPE_MAP.get(int(t_raw) if t_raw.isdigit() else 0, t_raw),
-                })
-        except Exception:
-            pass
-        return calls
-
-    def _calls_from_json(self, json_path: Path) -> list[dict]:
-        calls: list[dict] = []
-        try:
-            data = json.loads(json_path.read_text(encoding="utf-8"))
-            items = data if isinstance(data, list) else data.get("calls", [])
-            type_map = {
-                "INCOMING_TYPE": "incoming",
-                "OUTGOING_TYPE": "outgoing",
-                "MISSED_TYPE":   "missed",
-            }
-            for item in items:
-                calls.append({
-                    "number":   item.get("phoneNumber") or item.get("number", ""),
-                    "name":     item.get("formattedNumber") or item.get("name", ""),
-                    "date":     item.get("startTime") or _ts_to_str(item.get("date", "")),
-                    "duration": str(item.get("duration", "0")) + " s",
-                    "type":     type_map.get(item.get("type", ""), item.get("type", "")),
-                })
-        except Exception:
-            pass
-        return calls
-
-    # ── Parsers: Wi-Fi ────────────────────────────────────────────────────────
-
-    def _wifi_from_db(self, db: Path) -> list[dict]:
-        conn = _open_db(db)
-        if not conn:
-            return []
-        nets: list[dict] = []
-        for table in ("wifi_settings", "network_list", "configured_networks"):
-            rows = _safe_query(conn, f"SELECT * FROM {table}")
-            if rows:
-                for row in rows:
-                    d = dict(row)
-                    nets.append({
-                        "ssid":    d.get("ssid", d.get("SSID", "")),
-                        "bssid":   d.get("bssid", d.get("BSSID", "")),
-                        "type":    d.get("key_mgmt", d.get("keymgmt", "")),
-                        "status":  "saved",
-                    })
-                break
-        conn.close()
-        return nets
-
-    def _wifi_from_xml(self, xml: Path) -> list[dict]:
-        """WifiConfigStore.xml (Android 10+)."""
-        nets: list[dict] = []
-        try:
-            root = ET.parse(str(xml)).getroot()
-            for net in root.iter("Network"):
-                ssid = ""
-                key_mgmt = ""
-                for elem in net.iter("string"):
-                    if elem.get("name") == "SSID":
-                        ssid = (elem.text or "").strip('"')
-                    elif elem.get("name") == "KeyMgmt":
-                        key_mgmt = elem.text or ""
-                if ssid:
-                    nets.append({"ssid": ssid, "bssid": "", "type": key_mgmt, "status": "saved"})
-        except Exception:
-            pass
-        return nets
-
-    # ── Parsers: Calendar ─────────────────────────────────────────────────────
-
-    def _calendar_from_db(self, db: Path) -> list[dict]:
-        conn = _open_db(db)
-        if not conn:
-            return []
-        events: list[dict] = []
-        try:
-            rows = _safe_query(conn, """
-                SELECT title, description, dtstart, dtend, eventLocation
-                FROM Events
-                ORDER BY dtstart DESC
-            """)
-            for row in rows:
-                events.append({
-                    "title":       (row["title"] or "").strip(),
-                    "description": (row["description"] or "").strip(),
-                    "start":       _ts_to_str(row["dtstart"]),
-                    "end":         _ts_to_str(row["dtend"]),
-                    "location":    (row["eventLocation"] or "").strip(),
-                })
-        finally:
-            conn.close()
-        return events
-
-    def _calendar_from_ics(self, ics: Path) -> list[dict]:
-        """Minimal ICS parser."""
-        events: list[dict] = []
-        cur: dict | None = None
-        try:
-            for line in ics.read_text(encoding="utf-8", errors="replace").splitlines():
-                line = line.strip()
-                if line == "BEGIN:VEVENT":
-                    cur = {"title": "", "description": "", "start": "", "end": "", "location": ""}
-                elif line == "END:VEVENT" and cur:
-                    events.append(cur)
-                    cur = None
-                elif cur:
-                    if line.startswith("SUMMARY:"):
-                        cur["title"] = line[8:]
-                    elif line.startswith("DESCRIPTION:"):
-                        cur["description"] = line[12:]
-                    elif line.startswith("DTSTART"):
-                        cur["start"] = line.partition(":")[2]
-                    elif line.startswith("DTEND"):
-                        cur["end"] = line.partition(":")[2]
-                    elif line.startswith("LOCATION:"):
-                        cur["location"] = line[9:]
-        except Exception:
-            pass
-        return events
-
-    # ── Parsers: Browser (history + bookmarks) ────────────────────────────────
-
-    def _browser_from_db(self, db: Path) -> list[dict]:
-        conn = _open_db(db)
-        if not conn:
-            return []
-        rows_out: list[dict] = []
-        try:
-            # Chrome / modern WebView: urls table (WebKit timestamps)
-            rows = _safe_query(conn, """
-                SELECT url, title, visit_count, last_visit_time
-                FROM urls
-                ORDER BY last_visit_time DESC
-            """)
-            for row in rows:
-                rows_out.append({
-                    "type":       "history",
-                    "url":        (row["url"] or "").strip(),
-                    "title":      (row["title"] or "").strip(),
-                    "visits":     row["visit_count"] or 0,
-                    "last_visit": _chrome_ts(row["last_visit_time"]),
-                })
-
-            # AOSP stock browser: history table (Unix ms timestamps)
-            if not rows_out:
-                rows = _safe_query(conn, """
-                    SELECT url, title, visits, date
-                    FROM history
-                    ORDER BY date DESC
-                """)
-                for row in rows:
-                    rows_out.append({
-                        "type":       "history",
-                        "url":        (row["url"] or "").strip(),
-                        "title":      (row["title"] or "").strip(),
-                        "visits":     row["visits"] or 0,
-                        "last_visit": _ts_to_str(row["date"]),
-                    })
-
-            # AOSP bookmarks table (bookmark=1)
-            for row in _safe_query(conn, """
-                SELECT url, title FROM bookmarks WHERE bookmark=1
-            """):
-                rows_out.append({
-                    "type":  "bookmark",
-                    "url":   (row["url"] or "").strip(),
-                    "title": (row["title"] or "").strip(),
-                    "visits": "", "last_visit": "",
-                })
-        finally:
-            conn.close()
-        return rows_out
-
-    def _bookmarks_from_chrome_json(self, path: Path) -> list[dict]:
-        """Parse a Chrome 'Bookmarks' JSON file (recursively)."""
-        out: list[dict] = []
-        try:
-            data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-        except Exception:
-            return out
-
-        def _walk(node):
-            if not isinstance(node, dict):
-                return
-            if node.get("type") == "url":
-                out.append({
-                    "type":  "bookmark",
-                    "url":   node.get("url", ""),
-                    "title": node.get("name", ""),
-                    "visits": "",
-                    "last_visit": _chrome_ts(node.get("date_added")),
-                })
-            for child in node.get("children", []) or []:
-                _walk(child)
-
-        for root in (data.get("roots") or {}).values():
-            _walk(root)
-        return out
-
-    def _browser_from_takeout_json(self, path: Path) -> list[dict]:
-        """Google Takeout Chrome history: {"Browser History": [{title, url, time_usec}]}."""
-        try:
-            data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-        except Exception:
-            return []
-        items = data.get("Browser History") if isinstance(data, dict) else None
-        if not isinstance(items, list):
-            return []
-        out = []
-        for it in items:
-            if not isinstance(it, dict) or not it.get("url"):
-                continue
-            usec = it.get("time_usec")
-            try:
-                when = datetime.fromtimestamp(int(usec) / 1_000_000).strftime(
-                    "%Y-%m-%d %H:%M:%S") if usec else ""
-            except (ValueError, OverflowError, OSError):
-                when = ""
-            out.append({"type": "history", "url": it.get("url", ""),
-                        "title": it.get("title", ""), "visits": "",
-                        "last_visit": when})
-        return out
-
-    def _bookmarks_from_html(self, path: Path) -> list[dict]:
-        """Netscape bookmark file (Takeout Chrome 'Bookmarks.html', browser exports)."""
-        import html as _html
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except Exception:
-            return []
-        if "<A " not in text.upper():
-            return []
-        out = []
-        for m in re.finditer(r'<A\s+([^>]*?)>(.*?)</A>', text, re.I | re.S):
-            attrs, title = m.group(1), m.group(2)
-            href = re.search(r'HREF="([^"]*)"', attrs, re.I)
-            if not href:
-                continue
-            added = re.search(r'ADD_DATE="(\d+)"', attrs, re.I)
-            out.append({"type": "bookmark", "url": _html.unescape(href.group(1)),
-                        "title": _html.unescape(re.sub(r"<[^>]+>", "", title)).strip(),
-                        "visits": "",
-                        "last_visit": _ts_to_str(added.group(1)) if added else ""})
-        return out
-
-    # ── Parsers: Notes ─────────────────────────────────────────────────────────
-
-    def _notes_from_keep_json(self, path: Path) -> list[dict]:
-        """Parse a Google Keep note exported by Takeout (one JSON per note)."""
-        try:
-            d = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-        except Exception:
-            return []
-        if not isinstance(d, dict) or "textContent" not in d and "title" not in d:
-            return []
-        usec = d.get("userEditedTimestampUsec") or d.get("createdTimestampUsec")
-        return [{
-            "title":    d.get("title", ""),
-            "content":  (d.get("textContent") or "").strip(),
-            "created":  _chrome_ts(usec) if usec else "",
-            "trashed":  bool(d.get("isTrashed")),
-        }]
-
-    def _notes_from_db(self, db: Path) -> list[dict]:
-        conn = _open_db(db)
-        if not conn:
-            return []
-        notes: list[dict] = []
-        try:
-            # Try a range of schemas used by stock/Samsung/MIUI note apps
-            for sql in (
-                "SELECT title, content, created FROM notes",
-                "SELECT title, content, createTime AS created FROM notes",
-                "SELECT title, content, date AS created FROM note",
-                "SELECT title AS title, content AS content, created FROM memo",
-                "SELECT '' AS title, content, created FROM memo",
-            ):
-                rows = _safe_query(conn, sql)
-                if rows:
-                    for row in rows:
-                        notes.append({
-                            "title":   (row["title"] or "").strip() if "title" in row.keys() else "",
-                            "content": (row["content"] or "").strip(),
-                            "created": _ts_to_str(row["created"]),
-                            "trashed": False,
-                        })
-                    break
-        finally:
-            conn.close()
-        return notes
-
-    # ── Parsers: Installed apps ────────────────────────────────────────────────
-
-    def _apps_from_packages_xml(self, xml: Path) -> list[dict]:
-        """Parse Android /data/system/packages.xml (<package name=... >)."""
-        apps: list[dict] = []
-        try:
-            tree = ET.parse(xml)
-        except Exception:
-            return apps
-        for pkg in tree.getroot().iter("package"):
-            name = pkg.get("name")
-            if not name:
-                continue
-            apps.append({
-                "package":   name,
-                "code_path": pkg.get("codePath", ""),
-                "installed": _ts_to_str(pkg.get("ft") and int(pkg.get("ft"), 16)
-                                        if pkg.get("ft") else pkg.get("it")),
-                "version":   pkg.get("version", ""),
-            })
-        return apps
-
     def _apps_from_apk_names(self) -> list[dict]:
         """Fallback: list distinct .apk filenames present in the backup."""
         seen: set = set()
@@ -1609,20 +860,20 @@ class BackupImporter:
         # 1) vCard files (highest priority – standard format)
         for vcf in self._find_files("*.vcf"):
             log(f"  📄 {vcf.name}")
-            contacts.extend(self._contacts_from_vcf(vcf))
+            contacts.extend(bp.contacts_from_vcf(vcf))
 
         # 2) Huawei XML
         if fmt == "huawei" and not contacts:
             for f in self._find_files("Contacts.xml", "contacts.xml", "backup.xml"):
                 log(f"  📄 {f.name}")
-                contacts.extend(self._contacts_from_huawei_xml(f))
+                contacts.extend(bp.contacts_from_huawei_xml(f))
 
         # 3) SQLite database
         if not contacts:
             db = self._find_db("contacts2.db", "contacts.db")
             if db:
                 log(f"  🗄 {db.name}")
-                contacts.extend(self._contacts_from_db(db))
+                contacts.extend(bp.contacts_from_db(db))
 
         if not contacts:
             return ImportResult("bkp_contacts", False, error=t("bkp.err_no_contacts"))
@@ -1665,20 +916,20 @@ class BackupImporter:
         if fmt == "huawei":
             for f in self._find_files("sms.xml", "SMS.xml", "All_SMS.xml"):
                 log(f"  📄 {f.name}")
-                sms.extend(self._sms_from_xml(f))
+                sms.extend(bp.sms_from_xml(f))
 
         if fmt == "takeout" or not sms:
             for f in self._find_files("*.json"):
                 name = f.name.lower()
                 if any(k in name for k in ("sms", "message", "mms")):
                     log(f"  📄 {f.name}")
-                    sms.extend(self._sms_from_json(f))
+                    sms.extend(bp.sms_from_json(f))
 
         if not sms:
             db = self._find_db("mmssms.db", "sms.db", "telephony.db")
             if db:
                 log(f"  🗄 {db.name}")
-                sms.extend(self._sms_from_db(db))
+                sms.extend(bp.sms_from_db(db))
 
         if not sms:
             return ImportResult("bkp_sms", False, error=t("bkp.err_no_sms"))
@@ -1700,20 +951,20 @@ class BackupImporter:
         if fmt == "huawei":
             for f in self._find_files("calllogs.xml", "CallLogs.xml", "call_log.xml"):
                 log(f"  📄 {f.name}")
-                calls.extend(self._calls_from_xml(f))
+                calls.extend(bp.calls_from_xml(f))
 
         if fmt == "takeout" or not calls:
             for f in self._find_files("*.json"):
                 if "call" in f.name.lower():
                     log(f"  📄 {f.name}")
-                    calls.extend(self._calls_from_json(f))
+                    calls.extend(bp.calls_from_json(f))
 
         if not calls:
             db = self._find_db("calllog.db", "call_log.db", "calls.db",
                                 "telephony.db", "contacts2.db")
             if db:
                 log(f"  🗄 {db.name}")
-                calls.extend(self._calls_from_db(db))
+                calls.extend(bp.calls_from_db(db))
 
         if not calls:
             return ImportResult("bkp_calls", False, error=t("bkp.err_no_calls"))
@@ -1738,13 +989,13 @@ class BackupImporter:
                                    "network_history.txt"):
             log(f"  📄 {f.name}")
             if f.suffix == ".xml":
-                nets.extend(self._wifi_from_xml(f))
+                nets.extend(bp.wifi_from_xml(f))
 
         if not nets:
             db = self._find_db("wifi.db", "wifi_settings.db", "wpa_supplicant.db")
             if db:
                 log(f"  🗄 {db.name}")
-                nets.extend(self._wifi_from_db(db))
+                nets.extend(bp.wifi_from_db(db))
 
         if not nets:
             return ImportResult("bkp_wifi", False, error=t("bkp.err_no_wifi"))
@@ -1757,13 +1008,13 @@ class BackupImporter:
 
         for f in self._find_files("*.ics", "*.ical"):
             log(f"  📄 {f.name}")
-            events.extend(self._calendar_from_ics(f))
+            events.extend(bp.calendar_from_ics(f))
 
         if not events:
             db = self._find_db("calendar.db", "cal.db")
             if db:
                 log(f"  🗄 {db.name}")
-                events.extend(self._calendar_from_db(db))
+                events.extend(bp.calendar_from_db(db))
 
         if not events:
             return ImportResult("bkp_calendar", False, error=t("bkp.err_no_calendar"))
@@ -1781,7 +1032,7 @@ class BackupImporter:
             if db.stat().st_size < 100:
                 continue
             log(f"  🗄 {db.name}")
-            entries.extend(self._browser_from_db(db))
+            entries.extend(bp.browser_from_db(db))
 
         # Samsung Internet bookmarks (SBrowser.db, upper-case BOOKMARKS table) and pages
         # from the Samsung device logs (Runestone web_log / web_info)
@@ -1801,18 +1052,18 @@ class BackupImporter:
         # Chrome bookmarks JSON
         for f in self._find_files("Bookmarks"):
             log(f"  📄 {f.name}")
-            entries.extend(self._bookmarks_from_chrome_json(f))
+            entries.extend(bp.bookmarks_from_chrome_json(f))
 
         # Google Takeout: Chrome history JSON + bookmarks HTML (Netscape format)
         for f in self._find_files("*.json"):
             if "history" in f.name.lower():
-                got = self._browser_from_takeout_json(f)
+                got = bp.browser_from_takeout_json(f)
                 if got:
                     log(f"  📄 {f.name}")
                     entries.extend(got)
         for f in self._find_files("*.html", "*.htm"):
             if "bookmark" in f.name.lower():
-                got = self._bookmarks_from_html(f)
+                got = bp.bookmarks_from_html(f)
                 if got:
                     log(f"  📄 {f.name}")
                     entries.extend(got)
@@ -1853,7 +1104,7 @@ class BackupImporter:
         for f in self._find_files("*.json"):
             parent = f.parent.name.lower()
             if "keep" in parent or "keep" in f.name.lower():
-                got = self._notes_from_keep_json(f)
+                got = bp.notes_from_keep_json(f)
                 if got:
                     log(f"  📄 {f.name}")
                     notes.extend(got)
@@ -1865,7 +1116,7 @@ class BackupImporter:
                 if db.stat().st_size < 100:
                     continue
                 log(f"  🗄 {db.name}")
-                notes.extend(self._notes_from_db(db))
+                notes.extend(bp.notes_from_db(db))
 
         if not notes:
             return ImportResult("bkp_notes", False, error=t("bkp.err_no_notes"))
@@ -1893,7 +1144,7 @@ class BackupImporter:
 
         for xml in self._find_files("packages.xml"):
             log(f"  📄 {xml.name}")
-            apps.extend(self._apps_from_packages_xml(xml))
+            apps.extend(bp.apps_from_packages_xml(xml))
 
         if not apps:
             apk_apps = self._apps_from_apk_names()
@@ -2249,135 +1500,3 @@ class BackupImporter:
             done(True, t("bkp.done_msg").format(ok=ok_count, total=len(results)))
 
         threading.Thread(target=_worker, daemon=True).start()
-
-
-# ── Results of a finished import (Results panel, reports) ─────────────────────
-
-# output file → (module key used for the icon, label i18n key); in display order
-_RESULT_FILES = (
-    ("contacts.json",            "contacts",      "mod.contacts"),
-    ("sms.json",                 "sms",           "mod.sms"),
-    ("call_logs.json",           "call_logs",     "mod.call_logs"),
-    ("media_index.json",         "media",         "mod.media"),
-    ("file_analysis.json",       "file_analysis", "mod.file_analysis"),
-    ("wifi.json",                "wifi",          "mod.wifi"),
-    ("calendar.json",            "calendar",      "bkp.mod_calendar"),
-    ("browser_history.json",     "browser",       "mod.browser"),
-    ("notes.json",               "notes",         "bkp.mod_notes"),
-    ("apps_installed.json",      "apps",          "mod.apps"),
-    ("clipboard.json",           "clipboard",     "bkp.act_clipboard"),
-    ("bluetooth_devices.json",   "bluetooth",     "bkp.act_bluetooth"),
-    ("alarms.json",              "alarms",        "bkp.act_alarms"),
-    ("samsung_pass_logins.json", "accounts",      "bkp.act_pass"),
-    ("myfiles_recent.json",      "documents",     "bkp.act_recent_files"),
-    ("myfiles_files.json",       "documents",     "bkp.act_file_index"),
-    ("samsung_app_actions.json", "app_usage",     "bkp.act_app_actions"),
-)
-
-
-class BackupResult:
-    """One output table of an import, shaped like ExtractionResult (module, label,
-    success, data, error, file_path, count) for the Results panel and the reports."""
-
-    def __init__(self, module: str, label: str, data, file_path: str, count: int | None = None):
-        self.module = module
-        self.label = label
-        self.success = True
-        self.data = data
-        self.error = ""
-        self.file_path = file_path
-        self.count = len(data) if count is None and isinstance(data, (list, dict)) else (count or 0)
-
-
-def _rs_label(table: str) -> str:
-    key = f"bkp.rs_{table}"
-    from core.i18n import has
-    return t(key) if has(key) else f"Samsung – {table}"
-
-
-_ANDROID_API = {21: "5.0", 22: "5.1", 23: "6", 24: "7.0", 25: "7.1", 26: "8.0", 27: "8.1",
-                28: "9", 29: "10", 30: "11", 31: "12", 32: "12L", 33: "13", 34: "14",
-                35: "15", 36: "16", 37: "17"}
-
-
-def device_info_from_summary(summary: dict) -> dict:
-    """Device details for the reports from import_summary.json (Smart Switch backup
-    information: model, IMEI, Android / One UI version…)."""
-    ss: dict = {}
-    for v in (summary.get("smartswitch") or {}).values():     # backup root → its details
-        if isinstance(v, dict):
-            ss = v
-            break
-    info: dict = {}
-
-    def put(key, *names):
-        for n in names:
-            v = ss.get(n)
-            if v not in (None, ""):
-                info[key] = str(v)
-                return
-
-    # BrandName of Smart Switch is the marketing name ("Galaxy A53 5G"), not the maker
-    put("manufacturer", "Manufacturer", "Vendor")
-    if ss and info.get("manufacturer", "").lower() in ("", "samsung"):
-        info["manufacturer"] = "Samsung"
-    put("model", "ModelName", "Model", "device_name")
-    put("device_name", "BrandName", "display_name", "DisplayName", "DeviceName")
-    put("android", "OsVer", "OSVersion", "AndroidVersion")
-    put("one_ui", "OneUiVer")
-    put("imei", "IMEI", "Imei")
-    put("serial", "SerialNumber", "Serial")
-    put("product_code", "ProductCode")
-    put("sales_code", "SalesCode")
-    put("backup_date", "date", "BackupDate")
-    # Smart Switch stores the API level (34) and One UI as 60100 – shown as people know them
-    api = info.get("android", "")
-    if api.isdigit() and int(api) in _ANDROID_API:
-        info["android"] = f"{_ANDROID_API[int(api)]} (API {api})"
-    ui = info.get("one_ui", "")
-    if ui.isdigit() and len(ui) == 5:
-        info["one_ui"] = f'{int(ui) // 10000}.{int(ui) // 100 % 100}'
-    if summary.get("format_name"):
-        info["backup_format"] = summary["format_name"]
-    if summary.get("source"):
-        info["backup_source"] = summary["source"]
-    return info
-
-
-def results_from_output(output_dir: str | Path) -> tuple[list, dict]:
-    """(results, device_info) of a finished import, read back from its output folder –
-    one result per output table, for the Results panel and the HTML / PDF reports."""
-    out = Path(output_dir)
-
-    def load(name):
-        try:
-            return json.loads((out / name).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-
-    results: list = []
-    for name, module, label_key in _RESULT_FILES:
-        data = load(name)
-        if isinstance(data, dict) and isinstance(data.get("files"), list):
-            data = data["files"]                       # file_analysis.json
-        if not isinstance(data, list) or not data:
-            continue
-        fp = str(out / name)
-        if module == "media" and (out / "media_backup").is_dir():
-            fp = str(out / "media_backup")             # Results panel shows the gallery
-        results.append(BackupResult(module, t(label_key), data, fp))
-    for p in sorted(out.glob("samsung_*.json")):
-        if p.name in ("samsung_pass_logins.json", "samsung_app_actions.json"):
-            continue
-        data = load(p.name)
-        if isinstance(data, list) and data:
-            results.append(BackupResult("app_usage", _rs_label(p.stem[len("samsung_"):]),
-                                        data, str(p)))
-    inv = load("backup_inventory.json")
-    if isinstance(inv, dict) and inv.get("categories"):
-        rows = [{k: (", ".join(map(str, v)) if isinstance(v, list) else v)
-                 for k, v in c.items()} for c in inv["categories"]]
-        results.append(BackupResult("inventory", t("bkp.res_inventory"), rows,
-                                    str(out / "backup_inventory.json")))
-    summary = load("import_summary.json")
-    return results, device_info_from_summary(summary if isinstance(summary, dict) else {})

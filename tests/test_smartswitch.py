@@ -10,7 +10,8 @@ import pytest
 
 import ss_builder
 from core import smartswitch as ss
-from core.backup_importer import IMPORT_MODULES, BackupImporter, _parse_vcf
+from core.backup_importer import IMPORT_MODULES, BackupImporter
+from core.backup_parsers import _parse_vcf
 
 
 def _import(src, out, modules=None):
@@ -292,7 +293,7 @@ def test_android_structure(tmp_path):
 def test_import_results_reports_and_timeline(tmp_path):
     """A finished import is read back for the Results panel / reports, photos get the
     EXIF analysis with the phone's times, and the Timeline shows the new sources."""
-    from core.backup_importer import results_from_output
+    from core.backup_results import results_from_output
     from gui.timeline import load_events
     src = ss_builder.build_mobile(str(tmp_path))
     out = tmp_path / "out"
@@ -329,7 +330,7 @@ def test_import_results_reports_and_timeline(tmp_path):
 def test_import_protocol_and_source_hashes(tmp_path):
     """The import hashes the untouched source, keeps a protocol, and all three reports
     show it (with the SHA-256 of the data files); Excel keeps every field."""
-    from core.backup_importer import results_from_output
+    from core.backup_results import results_from_output
     from pathlib import Path
     src = Path(ss_builder.build_mobile(str(tmp_path)))
     out = tmp_path / "out"

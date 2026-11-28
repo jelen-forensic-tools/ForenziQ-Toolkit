@@ -953,7 +953,7 @@ class ForenziQApp(ctk.CTk):
         extraction: Results, HTML report (PDF / Excel on request), Timeline, Map, Search."""
         def _worker():
             try:
-                from core.backup_importer import results_from_output
+                from core.backup_results import results_from_output
                 results, info = results_from_output(target)
             except Exception as e:
                 print(f"Backup results error: {e}")
@@ -1042,7 +1042,7 @@ class ForenziQApp(ctk.CTk):
             if not folder:
                 return False
         try:
-            from core.backup_importer import results_from_output
+            from core.backup_results import results_from_output
             results, info = results_from_output(folder)
         except Exception as e:
             self._show_error(str(e))

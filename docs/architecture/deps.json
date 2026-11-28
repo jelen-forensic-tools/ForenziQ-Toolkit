@@ -157,6 +157,34 @@
    ],
    "group": "core.adump"
   },
+  "core.android_ab": {
+   "module": "core.android_ab",
+   "path": "core/android_ab.py",
+   "lines": 156,
+   "doc": "core/android_ab.py — Android backup container (.ab, \"adb backup\"), also embedded",
+   "classes": [
+    {
+     "name": "AbPasswordRequired",
+     "methods": 0,
+     "bases": [
+      "Exception"
+     ]
+    },
+    {
+     "name": "AbWrongPassword",
+     "methods": 0,
+     "bases": [
+      "Exception"
+     ]
+    }
+   ],
+   "functions": [
+    "find_ab_offset",
+    "ab_is_encrypted",
+    "extract_android_backup"
+   ],
+   "group": "core"
+  },
   "core.android_dump": {
    "module": "core.android_dump",
    "path": "core/android_dump.py",
@@ -182,7 +210,7 @@
   "core.backup_importer": {
    "module": "core.backup_importer",
    "path": "core/backup_importer.py",
-   "lines": 2384,
+   "lines": 1503,
    "doc": "core/backup_importer.py – Import and extraction of data from mobile backups.",
    "classes": [
     {
@@ -191,24 +219,53 @@
      "bases": []
     },
     {
-     "name": "AbPasswordRequired",
-     "methods": 0,
-     "bases": [
-      "Exception"
-     ]
-    },
-    {
-     "name": "AbWrongPassword",
-     "methods": 0,
-     "bases": [
-      "Exception"
-     ]
-    },
-    {
      "name": "BackupImporter",
-     "methods": 61,
+     "methods": 41,
      "bases": []
-    },
+    }
+   ],
+   "functions": [
+    "format_available",
+    "smartswitch_folder"
+   ],
+   "group": "core"
+  },
+  "core.backup_parsers": {
+   "module": "core.backup_parsers",
+   "path": "core/backup_parsers.py",
+   "lines": 623,
+   "doc": "core/backup_parsers.py — parsers for the data found inside phone backups.",
+   "classes": [],
+   "functions": [
+    "contacts_from_db",
+    "contacts_from_vcf",
+    "contacts_from_huawei_xml",
+    "sms_from_db",
+    "sms_from_xml",
+    "sms_from_json",
+    "calls_from_db",
+    "calls_from_xml",
+    "calls_from_json",
+    "wifi_from_db",
+    "wifi_from_xml",
+    "calendar_from_db",
+    "calendar_from_ics",
+    "browser_from_db",
+    "bookmarks_from_chrome_json",
+    "browser_from_takeout_json",
+    "bookmarks_from_html",
+    "notes_from_keep_json",
+    "notes_from_db",
+    "apps_from_packages_xml"
+   ],
+   "group": "core"
+  },
+  "core.backup_results": {
+   "module": "core.backup_results",
+   "path": "core/backup_results.py",
+   "lines": 142,
+   "doc": "core/backup_results.py — load the results of a finished import (the JSON tables in",
+   "classes": [
     {
      "name": "BackupResult",
      "methods": 1,
@@ -216,11 +273,6 @@
     }
    ],
    "functions": [
-    "format_available",
-    "find_ab_offset",
-    "ab_is_encrypted",
-    "extract_android_backup",
-    "smartswitch_folder",
     "device_info_from_summary",
     "results_from_output"
    ],
@@ -1544,7 +1596,7 @@
   "tests.test_smartswitch": {
    "module": "tests.test_smartswitch",
    "path": "tests/test_smartswitch.py",
-   "lines": 469,
+   "lines": 470,
    "doc": "Samsung Smart Switch decryption and import (synthetic backups, see ss_builder.py).",
    "classes": [],
    "functions": [
@@ -1754,10 +1806,30 @@
   },
   {
    "src": "core.backup_importer",
+   "dst": "core.android_ab",
+   "lazy": false,
+   "lines": [
+    33,
+    33,
+    33,
+    33,
+    33
+   ]
+  },
+  {
+   "src": "core.backup_importer",
+   "dst": "core.backup_parsers",
+   "lazy": false,
+   "lines": [
+    32
+   ]
+  },
+  {
+   "src": "core.backup_importer",
    "dst": "core.export_formats",
    "lazy": true,
    "lines": [
-    2235
+    1486
    ]
   },
   {
@@ -1765,8 +1837,8 @@
    "dst": "core.extractor",
    "lazy": true,
    "lines": [
-    1486,
-    1486
+    737,
+    737
    ]
   },
   {
@@ -1774,8 +1846,7 @@
    "dst": "core.i18n",
    "lazy": false,
    "lines": [
-    34,
-    2294
+    31
    ]
   },
   {
@@ -1791,21 +1862,21 @@
    "dst": "core.smartswitch",
    "lazy": true,
    "lines": [
-    442,
-    468,
-    516,
-    574,
-    612,
-    1460,
-    1535,
-    1659,
-    1693,
-    1728,
-    1789,
-    1840,
-    1880,
-    1920,
-    1978
+    181,
+    207,
+    255,
+    313,
+    351,
+    711,
+    786,
+    910,
+    944,
+    979,
+    1040,
+    1091,
+    1131,
+    1171,
+    1229
    ]
   },
   {
@@ -1813,8 +1884,8 @@
    "dst": "core.smartswitch_inventory",
    "lazy": true,
    "lines": [
-    1921,
-    1947
+    1172,
+    1198
    ]
   },
   {
@@ -1822,7 +1893,16 @@
    "dst": "core.version",
    "lazy": true,
    "lines": [
-    2193
+    1444
+   ]
+  },
+  {
+   "src": "core.backup_results",
+   "dst": "core.i18n",
+   "lazy": false,
+   "lines": [
+    10,
+    52
    ]
   },
   {
@@ -2263,7 +2343,7 @@
   },
   {
    "src": "gui.app",
-   "dst": "core.backup_importer",
+   "dst": "core.backup_results",
    "lazy": true,
    "lines": [
     956,
@@ -3177,12 +3257,26 @@
    "lines": [
     13,
     13,
-    13,
-    295,
-    332,
-    395,
-    410,
-    459
+    396,
+    411,
+    460
+   ]
+  },
+  {
+   "src": "tests.test_smartswitch",
+   "dst": "core.backup_parsers",
+   "lazy": false,
+   "lines": [
+    14
+   ]
+  },
+  {
+   "src": "tests.test_smartswitch",
+   "dst": "core.backup_results",
+   "lazy": true,
+   "lines": [
+    296,
+    333
    ]
   },
   {
@@ -3190,7 +3284,7 @@
    "dst": "core.i18n",
    "lazy": true,
    "lines": [
-    422
+    423
    ]
   },
   {
@@ -3198,11 +3292,11 @@
    "dst": "core.report",
    "lazy": true,
    "lines": [
-    318,
-    321,
-    357,
-    357,
-    357
+    319,
+    322,
+    358,
+    358,
+    358
    ]
   },
   {
@@ -3218,7 +3312,7 @@
    "dst": "gui.timeline",
    "lazy": true,
    "lines": [
-    296
+    297
    ]
   },
   {
@@ -3338,7 +3432,7 @@
    "tools.screenshots.shoot"
   ],
   "cryptography": [
-   "core.backup_importer",
+   "core.android_ab",
    "core.ios_backup_crypto",
    "core.smartswitch",
    "tests.ios_builder",
