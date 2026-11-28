@@ -429,6 +429,9 @@ class BackupImporter:
         self.backup_path = smartswitch_folder(backup_path)
         # SHA-256 of every source file before anything is read (source_manifest.json)
         self.hash_source = bool(hash_source)
+        # SHA-256 of source files already read whole by a module (media copy):
+        # normcase path → (size, sha256); the source manifest does not read them again
+        self._src_hashes: dict[str, tuple[int, str]] = {}
         self.output_dir = Path(output_dir)
         # extra copies of the JSON tables (csv / xlsx / html), see core.export_formats
         self.export_formats = tuple(export_formats or ())
@@ -841,7 +844,9 @@ class BackupImporter:
     def _hash_source(self, log: Callable) -> Optional[dict]:
         """SHA-256 of every file of the source backup, written to source_manifest.json
         (the backup can later be shown to be the one that was imported). The output
-        folder and TEMP work folders inside the source are left out. None if stopped."""
+        folder and TEMP work folders inside the source are left out. Files a module has
+        already read whole (the media copy) keep the SHA-256 computed then, so a large
+        backup is not read twice. None if stopped."""
         import hashlib
         src = self.backup_path
         out_dir = os.path.normcase(os.path.abspath(self.output_dir))
@@ -863,10 +868,21 @@ class BackupImporter:
                 sizes[rel] = full.stat().st_size
             except OSError:
                 sizes[rel] = 0
-        total = sum(sizes.values())
-        log(t("bkp.log_hash_start").format(n=len(files), size=_human_bytes(total)))
+        known = {rel: self._src_hashes[k] for rel, full in files
+                 if (k := os.path.normcase(os.path.abspath(full))) in self._src_hashes
+                 and self._src_hashes[k][0] == sizes[rel]}
+        total = sum(v for rel, v in sizes.items() if rel not in known)
+        log(t("bkp.log_hash_start").format(n=len(files) - len(known), size=_human_bytes(total)))
+        if known:
+            log(t("bkp.log_hash_reused").format(
+                n=len(known), size=_human_bytes(sum(sizes[r] for r in known))))
         entries, combined, done_b, next_pct = [], hashlib.sha256(), 0, 10
         for rel, full in files:
+            if rel in known:
+                sha = known[rel][1]
+                entries.append({"path": rel, "size": sizes[rel], "sha256": sha})
+                combined.update(sha.encode("ascii"))
+                continue
             h = hashlib.sha256()
             try:
                 with open(full, "rb") as f:
@@ -892,7 +908,7 @@ class BackupImporter:
             "generated": datetime.now().isoformat(timespec="seconds"),
             "algorithm": "SHA-256",
             "file_count": len(entries),
-            "total_bytes": total,
+            "total_bytes": sum(sizes.values()),
             "unreadable": sum(1 for e in entries if e.get("error")),
             # SHA-256 over the per-file SHA-256 values in path order (the same scheme
             # as evidence_manifest.json)
@@ -1592,6 +1608,7 @@ class BackupImporter:
                     os.utime(dest, (mtime, mtime))
                 except (OSError, ValueError):
                     continue
+                self._src_hashes[os.path.normcase(os.path.abspath(it["file"]))] =                     (st.st_size, h.hexdigest())
                 rec = {k: v for k, v in it.items() if k not in ("file", "modified_ms")}
                 rec["android_path"] = apath
                 rec["exported_as"] = dest.relative_to(self.output_dir).as_posix()
@@ -2118,14 +2135,6 @@ class BackupImporter:
             log(t("bkp.log_output").format(dir=self.output_dir))
             log("─" * 52)
 
-            source_hash = None
-            if self.hash_source:
-                source_hash = self._hash_source(log)
-                if source_hash is None:
-                    log("■ " + t("bkp.log_stopped"))
-                    done(False, t("bkp.stopped_msg"))
-                    return
-                log("")
 
             # Extraction
             try:
@@ -2193,6 +2202,17 @@ class BackupImporter:
                     log(t("bkp.log_records").format(n=res.records, t=res.elapsed))
                 else:
                     log(f"  ✗ {res.error}  ({res.elapsed:.1f} s)")
+
+            # Source checksums last: the media copy has hashed its files already
+            source_hash = None
+            if self.hash_source:
+                log("")
+                source_hash = self._hash_source(log)
+                if source_hash is None:
+                    log("■ " + t("bkp.log_stopped"))
+                    self.cleanup()
+                    done(False, t("bkp.stopped_msg"))
+                    return
 
             # Write summary (also the import protocol shown in the reports)
             import platform

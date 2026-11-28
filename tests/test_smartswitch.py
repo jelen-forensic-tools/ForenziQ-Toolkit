@@ -339,8 +339,10 @@ def test_import_protocol_and_source_hashes(tmp_path):
     man = _load(out, "source_manifest.json")
     on_disk = sorted(p.relative_to(src).as_posix() for p in src.rglob("*") if p.is_file())
     assert [f["path"] for f in man["files"]] == on_disk
-    first = man["files"][0]
-    assert first["sha256"] == hashlib.sha256((src / first["path"]).read_bytes()).hexdigest()
+    # every value is right, also those taken over from the media copy (read only once)
+    for f in man["files"]:
+        assert f["sha256"] == hashlib.sha256((src / f["path"]).read_bytes()).hexdigest(), f
+    assert any("already hashed while copying" in m or "už spočteno" in m for m in logs)
     agg = hashlib.sha256("".join(f["sha256"] for f in man["files"]).encode()).hexdigest()
     assert man["aggregate_sha256"] == agg
 
