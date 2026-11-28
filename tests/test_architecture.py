@@ -78,3 +78,10 @@ def test_architecture_docs_are_current(arch):
                for a, b, l in sorted(set(saved_edges) - set(cur_edges))])
     assert not diff, ("docs/architecture is out of date - run "
                       "`python -X utf8 tools/arch_graph.py`:\n" + "\n".join(diff))
+
+
+def test_every_module_has_a_plain_description(arch):
+    """The map in docs/architecture is read by non-programmers: every app module needs a
+    title and a one-line explanation in tools/arch_descriptions.py (MODULES)."""
+    assert not arch["missing_descriptions"], (
+        "add to tools/arch_descriptions.py: " + ", ".join(arch["missing_descriptions"]))

@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="cs"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ForenziQ – architecture</title>
+<style>
+:root{--bg:#0f1117;--panel:#161a24;--panel2:#1c2130;--fg:#e8eaf0;--mut:#9097a8;--line:#2a3042;--out:#ff9f43;--in:#4dd0e1}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Segoe UI",system-ui,sans-serif;
+  display:grid;grid-template-columns:300px 1fr 380px;grid-template-rows:auto 1fr;height:100vh;overflow:hidden}
+header{grid-column:1/4;display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:18px;margin:0;font-weight:600}
+header .sub{color:var(--mut);font-size:13px}
+header .sp{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{background:transparent;color:var(--mut);border:0;padding:5px 12px;cursor:pointer;font:inherit;font-size:13px}
+.seg button.on{background:#2b3550;color:var(--fg)}
+aside{overflow:auto;padding:14px 16px;background:var(--panel)}
+#left{border-right:1px solid var(--line)}
+#right{border-left:1px solid var(--line)}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:18px 0 8px;font-weight:600}
+h2:first-child{margin-top:0}
+p{margin:0 0 8px}
+.mut{color:var(--mut)}
+input[type=search]{width:100%;padding:8px 10px;background:#0c0e14;border:1px solid var(--line);color:var(--fg);border-radius:8px;font:inherit}
+label.opt{display:flex;gap:8px;align-items:flex-start;margin:6px 0;cursor:pointer;font-size:13px}
+.area{display:flex;gap:10px;align-items:flex-start;padding:7px 8px;border-radius:8px;cursor:pointer;margin:2px -8px}
+.area:hover,.area.on{background:var(--panel2)}
+.dot{width:12px;height:12px;border-radius:4px;flex:none;margin-top:4px}
+.area b{font-weight:600}
+.legend div{display:flex;align-items:center;gap:10px;margin:5px 0;font-size:13px}
+#flow{display:flex;align-items:stretch;gap:6px;padding:12px 16px 0;flex-wrap:wrap}
+.step{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+.step:hover,.step.on{border-color:#4b5778;background:var(--panel2)}
+.step b{display:block;font-size:13px}
+.step span{font-size:12px;color:var(--mut)}
+.arrow{align-self:center;color:var(--mut);font-size:18px}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+#g{flex:1;cursor:grab;min-height:0}
+#g:active{cursor:grabbing}
+.block rect.bg{fill:#151a26;stroke-width:1.5}
+.block .hd{font-size:13px;color:var(--mut);line-height:1.35}
+.block .hd b{display:block;font-size:15px;color:var(--fg);margin-bottom:2px}
+.node{cursor:pointer}
+.node text{fill:var(--fg);font-size:13px}
+.node .hit{fill:transparent}
+.node:hover .hit{fill:#ffffff10}
+.node.sel .hit{fill:#ffffff1c}
+.edge{fill:none;stroke:#59627a;stroke-opacity:.35}
+.edge.out{stroke:var(--out);stroke-opacity:.95;stroke-width:2}
+.edge.in{stroke:var(--in);stroke-opacity:.95;stroke-width:2}
+.dim{opacity:.13}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:2px 8px;border-radius:999px;background:var(--panel2);margin-bottom:8px}
+#detail h3{margin:0 0 4px;font-size:18px}
+#detail .desc{font-size:14px;margin:8px 0 12px}
+#detail ul{margin:4px 0 10px;padding-left:0;list-style:none}
+#detail li{padding:4px 0;border-bottom:1px solid #222838}
+#detail li a{color:#a9c8ff;cursor:pointer;text-decoration:none}
+#detail li a:hover{text-decoration:underline}
+#detail li small{display:block;color:var(--mut);font-size:12px}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+summary{cursor:pointer;color:var(--mut);font-size:13px}
+code{font-family:Consolas,monospace;font-size:12px;background:#0c0e14;padding:1px 5px;border-radius:4px}
+.tech div{margin:4px 0;font-size:13px}
+</style></head><body>
+<header>
+  <h1 data-t="title"></h1><span class="sub" id="stats"></span><span class="sp"></span>
+  <div class="seg" id="lang"><button data-l="cs">Čeština</button><button data-l="en">English</button></div>
+</header>
+<aside id="left">
+  <h2 data-t="whatTitle"></h2><p data-t="what"></p>
+  <h2 data-t="howTitle"></h2>
+  <div class="legend">
+    <div><svg width="22" height="16"><rect x="3" y="2" width="16" height="12" rx="3" fill="none" stroke="#e8eaf0" stroke-width="2"/></svg><span data-t="lgScreen"></span></div>
+    <div><svg width="22" height="16"><circle cx="11" cy="8" r="6" fill="#e8eaf0"/></svg><span data-t="lgLogic"></span></div>
+    <div><svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--out)" stroke-width="3"/></svg><span data-t="lgOut"></span></div>
+    <div><svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--in)" stroke-width="3"/></svg><span data-t="lgIn"></span></div>
+  </div>
+  <p class="mut" data-t="howText" style="font-size:13px;margin-top:8px"></p>
+  <h2 data-t="search"></h2><input type="search" id="q">
+  <h2 data-t="areas"></h2><div id="areas"></div>
+  <h2 data-t="options"></h2>
+  <label class="opt"><input type="checkbox" id="allEdges"><span data-t="optEdges"></span></label>
+  <label class="opt"><input type="checkbox" id="dev"><span data-t="optDev"></span></label>
+</aside>
+<main>
+  <div id="flow"></div>
+  <svg id="g"><g id="vp"><g id="B"></g><g id="E"></g><g id="N"></g></g></svg>
+</main>
+<aside id="right"><div id="detail"></div></aside>
+<script>
+const D = __DATA__;
+const UI = {
+ cs:{title:"Jak je ForenziQ postavený",whatTitle:"Co je tato mapa",
+  what:"Každý obdélníček je jedna část programu. Části jsou seskupené podle toho, k čemu slouží – barevné bloky. Klikněte na cokoli a vpravo se objeví vysvětlení.",
+  howTitle:"Jak ji číst",lgScreen:"obrazovka – to, co uživatel vidí",lgLogic:"logika – práce na pozadí",
+  lgOut:"tuto část využívá vybraná část",lgIn:"tato část využívá vybranou část",
+  howText:"Po kliknutí na část se ukáže, na čem závisí a co závisí na ní. Kolečkem myši nebo tažením se mapa posouvá, s klávesou Ctrl se přibližuje.",
+  search:"Hledat",searchPh:"např. WhatsApp, report, iPhone…",areas:"Oblasti programu",options:"Zobrazení",
+  optEdges:"ukázat všechny vazby najednou (pro pokročilé)",optDev:"ukázat i automatické testy a vývojářské nástroje",
+  flowTitle:"Průběh práce s případem",uses:"Využívá",usedBy:"Využívají ji",nothing:"nic",
+  tech:"Technické údaje",file:"Soubor",lines:"Řádků kódu",classes:"Třídy",funcs:"Funkce",lazy:"načítá se až při použití",
+  partsIn:"Části v této oblasti",intro:"Vyberte část programu nebo oblast vlevo.",
+  introTitle:"Vítejte",introText:"Mapa ukazuje, z jakých částí se skládá program ForenziQ a jak spolupracují. Nahoře je průběh práce s případem, pod ním všechny části seskupené podle účelu.",
+  screen:"Obrazovka",logic:"Logika na pozadí",modules:"částí",imports:"vazeb",lineSum:"řádků kódu"},
+ en:{title:"How ForenziQ is built",whatTitle:"What this map is",
+  what:"Every small box is one part of the program. Parts are grouped by what they are for – the coloured blocks. Click anything to see an explanation on the right.",
+  howTitle:"How to read it",lgScreen:"screen – what the user sees",lgLogic:"logic – work in the background",
+  lgOut:"the selected part uses this one",lgIn:"this part uses the selected one",
+  howText:"Click a part to see what it depends on and what depends on it. Scroll or drag to move around, hold Ctrl while scrolling to zoom.",
+  search:"Search",searchPh:"e.g. WhatsApp, report, iPhone…",areas:"Program areas",options:"Display",
+  optEdges:"show all links at once (advanced)",optDev:"also show automated tests and developer tools",
+  flowTitle:"How a case is processed",uses:"Uses",usedBy:"Used by",nothing:"nothing",
+  tech:"Technical details",file:"File",lines:"Lines of code",classes:"Classes",funcs:"Functions",lazy:"loaded only when needed",
+  partsIn:"Parts in this area",intro:"Pick a part of the program or an area on the left.",
+  introTitle:"Welcome",introText:"The map shows which parts ForenziQ consists of and how they work together. At the top is how a case is processed, below it all parts grouped by purpose.",
+  screen:"Screen",logic:"Background logic",modules:"parts",imports:"links",lineSum:"lines of code"}
+};
+let lang = (navigator.language||"en").toLowerCase().startsWith("cs") ? "cs" : "en";
+const tr = k => UI[lang][k] || k;
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("g"), vp = document.getElementById("vp"),
+      B = document.getElementById("B"), E = document.getElementById("E"), N = document.getElementById("N");
+const mods = D.modules, AREA = D.areas;
+const info = m => mods[m].desc;                                 // {area, cs:[t,d], en:[t,d]}
+const title = m => info(m)[lang][0];
+const text = m => info(m)[lang][1];
+const areaOf = m => info(m).area;
+const isScreen = m => m.startsWith("gui.") || m === "main";
+const ROWS = [["shell"], ["android", "ios"], ["backups", "dumps"], ["analysis", "reports"], ["common"], ["dev"]];
+const COLS = {shell: 5, android: 2, ios: 2, backups: 2, dumps: 3, analysis: 3, reports: 2, common: 5, dev: 5};
+let nodes = [], edges = [], pos = {}, blocks = {}, sel = null, selArea = null, view = {x: 0, y: 0, k: 1};
+
+function visible(m) {
+  const d = mods[m];
+  if (!d.desc) return false;
+  if (areaOf(m) === "dev" && !document.getElementById("dev").checked) return false;
+  return d.lines > 5;                                            // empty package files
+}
+
+function layout() {
+  const NW = 205, NH = 34, PAD = 16, HEAD = 92, GAP = 34;
+  pos = {}; blocks = {};
+  const by = {};
+  nodes.forEach(m => (by[areaOf(m)] = by[areaOf(m)] || []).push(m));
+  Object.values(by).forEach(list => list.sort((a, b) =>
+    (isScreen(b) - isScreen(a)) || title(a).localeCompare(title(b), lang)));
+  const rows = ROWS.map(r => r.filter(a => by[a]));
+  const widths = rows.map(r => r.reduce((s, a) => s + Math.min(COLS[a], by[a].length) * NW + 2 * PAD, 0) + GAP * (r.length - 1));
+  const maxW = Math.max(...widths);
+  let y = 0;
+  rows.forEach((r, ri) => {
+    if (!r.length) return;
+    let x = (maxW - widths[ri]) / 2, rowH = 0;
+    r.forEach(a => {
+      const list = by[a], cols = Math.min(COLS[a], list.length), nr = Math.ceil(list.length / cols);
+      const w = cols * NW + 2 * PAD, h = HEAD + nr * NH + PAD;
+      blocks[a] = {x, y, w, h};
+      list.forEach((m, i) => { pos[m] = {x: x + PAD + (i % cols) * NW, y: y + HEAD + Math.floor(i / cols) * NH, w: NW - 8}; });
+      x += w + GAP; rowH = Math.max(rowH, h);
+    });
+    y += rowH + GAP;
+  });
+}
+
+function draw() {
+  B.innerHTML = ""; E.innerHTML = ""; N.innerHTML = "";
+  Object.entries(blocks).forEach(([a, b]) => {
+    const g = document.createElementNS(NS, "g"); g.setAttribute("class", "block"); g.dataset.a = a;
+    const r = document.createElementNS(NS, "rect");
+    Object.entries({x: b.x, y: b.y, width: b.w, height: b.h, rx: 14, class: "bg", stroke: AREA[a].color}).forEach(([k, v]) => r.setAttribute(k, v));
+    const strip = document.createElementNS(NS, "rect");
+    Object.entries({x: b.x, y: b.y, width: 6, height: b.h, rx: 3, fill: AREA[a].color}).forEach(([k, v]) => strip.setAttribute(k, v));
+    const fo = document.createElementNS(NS, "foreignObject");
+    Object.entries({x: b.x + 18, y: b.y + 10, width: b.w - 30, height: 80}).forEach(([k, v]) => fo.setAttribute(k, v));
+    const [an, at] = AREA[a][lang];
+    fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="hd"><b>${esc(an)}</b>${esc(at)}</div>`;
+    g.append(r, strip, fo);
+    g.addEventListener("click", ev => { ev.stopPropagation(); selectArea(a); });
+    B.appendChild(g);
+  });
+  edges.forEach(e => {
+    const p = document.createElementNS(NS, "path"); p.setAttribute("class", "edge");
+    p.setAttribute("marker-end", "url(#arr)"); E.appendChild(p); e.el = p;
+    const a = pos[e.src], b = pos[e.dst];
+    const ax = a.x + 10, ay = a.y + 12, bx = b.x + 10, by = b.y + 12;
+    const mx = (ax + bx) / 2 + (by - ay) * .15, my = (ay + by) / 2 - (bx - ax) * .15;
+    p.setAttribute("d", `M${ax},${ay}Q${mx},${my} ${bx},${by}`);
+  });
+  nodes.forEach(m => {
+    const p = pos[m], g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "node"); g.dataset.m = m; g.setAttribute("transform", `translate(${p.x},${p.y})`);
+    const hit = document.createElementNS(NS, "rect");
+    Object.entries({x: -2, y: 0, width: p.w, height: 26, rx: 6, class: "hit"}).forEach(([k, v]) => hit.setAttribute(k, v));
+    let glyph;
+    if (isScreen(m)) {
+      glyph = document.createElementNS(NS, "rect");
+      Object.entries({x: 3, y: 7, width: 15, height: 12, rx: 3, fill: "none", stroke: AREA[areaOf(m)].color, "stroke-width": 2}).forEach(([k, v]) => glyph.setAttribute(k, v));
+    } else {
+      glyph = document.createElementNS(NS, "circle");
+      Object.entries({cx: 10, cy: 13, r: 6, fill: AREA[areaOf(m)].color}).forEach(([k, v]) => glyph.setAttribute(k, v));
+    }
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", 26); t.setAttribute("y", 18); t.textContent = clip(title(m), 27);
+    const ti = document.createElementNS(NS, "title"); ti.textContent = title(m) + " — " + text(m);
+    g.append(hit, glyph, t, ti);
+    g.addEventListener("click", ev => { ev.stopPropagation(); select(m); });
+    N.appendChild(g);
+  });
+  restyle();
+}
+
+function restyle() {
+  const all = document.getElementById("allEdges").checked;
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const near = new Set();
+  if (sel) { near.add(sel); edges.forEach(e => { if (e.src === sel) near.add(e.dst); if (e.dst === sel) near.add(e.src); }); }
+  edges.forEach(e => {
+    const o = sel && e.src === sel, i = sel && e.dst === sel;
+    e.el.classList.toggle("out", !!o); e.el.classList.toggle("in", !!i);
+    e.el.style.display = (o || i || (all && !sel)) ? "" : "none";
+  });
+  N.childNodes.forEach(g => {
+    const m = g.dataset.m;
+    let on = true;
+    if (sel) on = near.has(m);
+    else if (selArea) on = areaOf(m) === selArea;
+    if (q) on = on && match(m, q);
+    g.classList.toggle("dim", !on); g.classList.toggle("sel", m === sel);
+  });
+  B.childNodes.forEach(g => g.classList.toggle("dim", !!selArea && !sel && g.dataset.a !== selArea));
+  document.querySelectorAll(".area").forEach(el => el.classList.toggle("on", el.dataset.a === selArea));
+  document.querySelectorAll(".step").forEach(el => el.classList.toggle("on", el.dataset.s === String(selStep)));
+}
+
+function match(m, q) {
+  const d = info(m);
+  return [m, mods[m].path, ...d.cs, ...d.en].some(s => s.toLowerCase().includes(q));
+}
+
+function link(m, lazy) {
+  return `<li><a data-m="${m}">${esc(title(m))}</a>${lazy ? ` <span class="mut">(${tr("lazy")})</span>` : ""}<small>${esc(text(m))}</small></li>`;
+}
+
+function select(m) {
+  sel = m; selArea = null; selStep = null; restyle();
+  if (!m) { showIntro(); return; }
+  const d = mods[m], a = areaOf(m);
+  const out = D.edges.filter(e => e.src === m && pos[e.dst]);      // only parts shown on the map
+  const inc = D.edges.filter(e => e.dst === m && pos[e.src]);
+  const list = (arr, k) => arr.length ? "<ul>" + arr.map(e => link(e[k], e.lazy)).join("") + "</ul>" : `<p class="mut">${tr("nothing")}</p>`;
+  document.getElementById("detail").innerHTML = `
+    <span class="chip"><span class="dot" style="background:${AREA[a].color};margin:0"></span>${esc(AREA[a][lang][0])} · ${tr(isScreen(m) ? "screen" : "logic")}</span>
+    <h3>${esc(title(m))}</h3><p class="desc">${esc(text(m))}</p>
+    <h2 style="color:var(--out)">${tr("uses")} (${out.length})</h2>${list(out, "dst")}
+    <h2 style="color:var(--in)">${tr("usedBy")} (${inc.length})</h2>${list(inc, "src")}
+    <details><summary>${tr("tech")}</summary><div class="tech">
+      <div>${tr("file")}: <code>${esc(d.path)}</code></div><div>${tr("lines")}: ${d.lines.toLocaleString(lang)}</div>
+      ${d.doc ? `<div class="mut">${esc(d.doc)}</div>` : ""}
+      ${d.classes.length ? `<div>${tr("classes")}: ${d.classes.map(c => `<code>${esc(c.name)}</code>`).join(" ")}</div>` : ""}
+      ${d.functions.length ? `<div>${tr("funcs")}: ${d.functions.slice(0, 20).map(f => `<code>${esc(f)}</code>`).join(" ")}${d.functions.length > 20 ? " …" : ""}</div>` : ""}
+    </div></details>`;
+  bindLinks();
+}
+
+function selectArea(a) {
+  sel = null; selArea = a; selStep = null; restyle();
+  const [an, at] = AREA[a][lang];
+  const list = nodes.filter(m => areaOf(m) === a);
+  document.getElementById("detail").innerHTML = `
+    <span class="chip"><span class="dot" style="background:${AREA[a].color};margin:0"></span>${list.length} ${tr("modules")}</span>
+    <h3>${esc(an)}</h3><p class="desc">${esc(at)}</p>
+    <h2>${tr("partsIn")}</h2><ul>${list.map(m => link(m)).join("")}</ul>`;
+  bindLinks();
+}
+
+let selStep = null;
+function selectStep(i) {
+  sel = null; selArea = null; selStep = i;
+  const [areas, cs, en] = D.flow[i];
+  const [st, sx] = lang === "cs" ? cs : en;
+  const set = new Set(areas);
+  restyle();
+  N.childNodes.forEach(g => g.classList.toggle("dim", !set.has(areaOf(g.dataset.m))));
+  B.childNodes.forEach(g => g.classList.toggle("dim", !set.has(g.dataset.a)));
+  document.getElementById("detail").innerHTML = `<h3>${esc(st)}</h3><p class="desc">${esc(sx)}</p>` +
+    areas.map(a => `<div class="area" data-a="${a}"><span class="dot" style="background:${AREA[a].color}"></span><div><b>${esc(AREA[a][lang][0])}</b><div class="mut" style="font-size:13px">${esc(AREA[a][lang][1])}</div></div></div>`).join("");
+  document.querySelectorAll("#detail .area").forEach(el => el.onclick = () => selectArea(el.dataset.a));
+}
+
+function showIntro() {
+  document.getElementById("detail").innerHTML = `<h3>${tr("introTitle")}</h3><p class="desc">${tr("introText")}</p><p class="mut">${tr("intro")}</p>`;
+}
+
+function bindLinks() {
+  document.querySelectorAll("#detail a[data-m]").forEach(a => a.onclick = () => { if (pos[a.dataset.m]) select(a.dataset.m); });
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+function clip(s, n) { return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+
+function rebuild() {
+  nodes = Object.keys(mods).filter(visible);
+  const ns = new Set(nodes);
+  edges = D.edges.filter(e => ns.has(e.src) && ns.has(e.dst)).map(e => ({...e}));
+  layout(); draw(); fit();
+}
+
+function fit() {
+  const bs = Object.values(blocks); if (!bs.length) return;
+  const x0 = Math.min(...bs.map(b => b.x)) - 20, x1 = Math.max(...bs.map(b => b.x + b.w)) + 20;
+  const y0 = Math.min(...bs.map(b => b.y)) - 20, y1 = Math.max(...bs.map(b => b.y + b.h)) + 20;
+  // fit the width (readable text); the map is then scrolled vertically like a page
+  const W = svg.clientWidth, H = svg.clientHeight, k = Math.min(W / (x1 - x0), 1.25);
+  view = {x: (W - (x1 - x0) * k) / 2 - x0 * k, y: Math.max(8, (H - (y1 - y0) * k) / 2) * ((y1 - y0) * k < H) + 8 - y0 * k, k};
+  applyView();
+}
+const applyView = () => vp.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+svg.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  if (!ev.ctrlKey) { view.x -= ev.shiftKey ? ev.deltaY : ev.deltaX; if (!ev.shiftKey) view.y -= ev.deltaY; applyView(); return; }
+  const f = ev.deltaY < 0 ? 1.12 : 1 / 1.12, r = svg.getBoundingClientRect();
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  view.x = mx - (mx - view.x) * f; view.y = my - (my - view.y) * f; view.k *= f; applyView();
+}, {passive: false});
+let drag = null, moved = false;
+svg.addEventListener("mousedown", ev => { drag = {sx: ev.clientX - view.x, sy: ev.clientY - view.y}; moved = false; });
+window.addEventListener("mousemove", ev => { if (!drag) return; moved = true; view.x = ev.clientX - drag.sx; view.y = ev.clientY - drag.sy; applyView(); });
+window.addEventListener("mouseup", () => { drag = null; });
+svg.addEventListener("click", () => { if (!moved) select(null); });
+
+function renderStatic() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(el => el.textContent = tr(el.dataset.t));
+  document.getElementById("q").placeholder = tr("searchPh");
+  document.querySelectorAll("#lang button").forEach(b => b.classList.toggle("on", b.dataset.l === lang));
+  const tot = Object.values(mods).filter(m => m.desc && m.desc.area !== "dev").reduce((s, m) => s + m.lines, 0);
+  const cnt = Object.keys(mods).filter(m => mods[m].desc && areaOf(m) !== "dev" && mods[m].lines > 5).length;
+  document.getElementById("stats").textContent = `${cnt} ${tr("modules")} · ${tot.toLocaleString(lang)} ${tr("lineSum")}`;
+  const ab = document.getElementById("areas"); ab.innerHTML = "";
+  Object.entries(AREA).forEach(([a, v]) => {
+    if (a === "dev" && !document.getElementById("dev").checked) return;
+    const el = document.createElement("div"); el.className = "area"; el.dataset.a = a;
+    el.innerHTML = `<span class="dot" style="background:${v.color}"></span><div><b>${esc(v[lang][0])}</b></div>`;
+    el.onclick = () => selectArea(a); ab.appendChild(el);
+  });
+  const fl = document.getElementById("flow"); fl.innerHTML = "";
+  D.flow.forEach(([areas, cs, en], i) => {
+    if (i) { const ar = document.createElement("div"); ar.className = "arrow"; ar.textContent = "→"; fl.appendChild(ar); }
+    const [st, sx] = lang === "cs" ? cs : en;
+    const el = document.createElement("div"); el.className = "step"; el.dataset.s = i;
+    el.innerHTML = `<b>${esc(st)}</b><span>${esc(sx)}</span>`;
+    el.onclick = () => selectStep(i); fl.appendChild(el);
+  });
+}
+
+document.querySelectorAll("#lang button").forEach(b => b.onclick = () => {
+  lang = b.dataset.l; renderStatic(); draw();
+  if (sel) select(sel); else if (selArea) selectArea(selArea); else if (selStep !== null) selectStep(selStep); else showIntro();
+});
+document.getElementById("q").oninput = restyle;
+document.getElementById("allEdges").onchange = restyle;
+document.getElementById("dev").onchange = () => { renderStatic(); rebuild(); };
+window.addEventListener("resize", fit);
+const defs = document.createElementNS(NS, "defs");
+defs.innerHTML = '<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker>';
+svg.prepend(defs);
+renderStatic(); showIntro();
+window.addEventListener("load", () => {
+  rebuild();
+  const h = decodeURIComponent(location.hash.slice(1));          // link to a part: architecture.html#core.extractor
+  if (h && pos[h]) select(h); else if (h && AREA[h]) selectArea(h);
+});
+</script></body></html>

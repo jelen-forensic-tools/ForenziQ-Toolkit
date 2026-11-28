@@ -1,4 +1,166 @@
 {
+ "areas": {
+  "shell": {
+   "color": "#ffd166",
+   "cs": [
+    "Ovládání aplikace",
+    "Hlavní okno, nabídka vlevo a přehled připojeného zařízení. Odsud uživatel spouští všechny ostatní části."
+   ],
+   "en": [
+    "Application",
+    "Main window, the menu on the left and the overview of the connected device. Everything else is started from here."
+   ]
+  },
+  "android": {
+   "color": "#3ecf8e",
+   "cs": [
+    "Android přes kabel",
+    "Získávání dat z připojeného telefonu s Androidem přes USB nebo Wi-Fi (ADB): kontakty, zprávy, hovory, fotky, aplikace a další."
+   ],
+   "en": [
+    "Android over cable",
+    "Acquiring data from a connected Android phone over USB or Wi-Fi (ADB): contacts, messages, calls, photos, apps and more."
+   ]
+  },
+  "ios": {
+   "color": "#5b8def",
+   "cs": [
+    "iPhone",
+    "Data z iPhonu třemi cestami: přímo z připojeného telefonu, ze zálohy z iTunes/Finderu (i šifrované) nebo speciálním postupem přes ramdisk."
+   ],
+   "en": [
+    "iPhone",
+    "iPhone data three ways: from the connected phone, from an iTunes/Finder backup (also encrypted) or by a special ramdisk acquisition."
+   ]
+  },
+  "backups": {
+   "color": "#b07cff",
+   "cs": [
+    "Zálohy telefonů",
+    "Načtení záloh, které vytvořil telefon nebo program výrobce (Samsung Smart Switch, Xiaomi, Google Takeout, ADB záloha), bez připojeného telefonu."
+   ],
+   "en": [
+    "Phone backups",
+    "Reading backups made by the phone or the maker's software (Samsung Smart Switch, Xiaomi, Google Takeout, ADB backup) without the phone itself."
+   ]
+  },
+  "dumps": {
+   "color": "#ef6f8f",
+   "cs": [
+    "Výpisy paměti",
+    "Rozbor kompletní kopie paměti telefonu (fyzický dump) - u Androidu i u tlačítkových telefonů Nokia S30+. Čte souborové systémy přímo z obrazu."
+   ],
+   "en": [
+    "Memory dumps",
+    "Analysis of a full copy of the phone's memory (physical dump) - Android and Nokia S30+ feature phones. Reads the file systems straight from the image."
+   ]
+  },
+  "analysis": {
+   "color": "#4dd0e1",
+   "cs": [
+    "Prohlížení a analýza",
+    "Práce se získanými daty: tabulky výsledků, hledání napříč vším, časová osa, mapa míst z fotek, porovnání dvou záloh, štítky a poznámky vyšetřovatele."
+   ],
+   "en": [
+    "Review and analysis",
+    "Working with the acquired data: result tables, search across everything, timeline, map of photo locations, comparing two backups, examiner's tags."
+   ]
+  },
+  "reports": {
+   "color": "#ff9f43",
+   "cs": [
+    "Reporty a důkazy",
+    "Výstupy pro spis: PDF, HTML a Excel reporty, exporty tabulek a kontrolní součty, které prokazují, že data nikdo nezměnil."
+   ],
+   "en": [
+    "Reports and evidence",
+    "Output for the case file: PDF, HTML and Excel reports, table exports and checksums proving the data has not been altered."
+   ]
+  },
+  "common": {
+   "color": "#9aa3b5",
+   "cs": [
+    "Společné pomůcky",
+    "Drobné služby, které používají všechny ostatní části: překlady, nastavení, vzhled, bezpečné názvy souborů."
+   ],
+   "en": [
+    "Shared helpers",
+    "Small services used by all the other parts: translations, settings, look and feel, safe file names."
+   ]
+  },
+  "dev": {
+   "color": "#6b7280",
+   "cs": [
+    "Testy a vývoj",
+    "Automatické testy a nástroje pro vývojáře. Uživatel je nevidí; hlídají, že program funguje správně."
+   ],
+   "en": [
+    "Tests and development",
+    "Automated tests and developer tools. Users never see them; they check that the program works correctly."
+   ]
+  }
+ },
+ "flow": [
+  [
+   [
+    "android",
+    "ios",
+    "backups",
+    "dumps"
+   ],
+   [
+    "1. Zdroj dat",
+    "Telefon na kabelu, záloha nebo výpis paměti."
+   ],
+   [
+    "1. Data source",
+    "Phone on a cable, a backup or a memory dump."
+   ]
+  ],
+  [
+   [
+    "android",
+    "ios",
+    "backups",
+    "dumps"
+   ],
+   [
+    "2. Získání a dekódování",
+    "Program data zkopíruje a převede do jednotných tabulek."
+   ],
+   [
+    "2. Acquire and decode",
+    "The data is copied and turned into uniform tables."
+   ]
+  ],
+  [
+   [
+    "analysis"
+   ],
+   [
+    "3. Prohlížení a hledání",
+    "Tabulky, hledání, časová osa, mapa, štítky."
+   ],
+   [
+    "3. Review and search",
+    "Tables, search, timeline, map, tags."
+   ]
+  ],
+  [
+   [
+    "reports"
+   ],
+   [
+    "4. Report a důkazy",
+    "PDF/HTML/Excel report a kontrolní součty pro spis."
+   ],
+   [
+    "4. Report and evidence",
+    "PDF/HTML/Excel report and checksums for the case file."
+   ]
+  ]
+ ],
+ "missing_descriptions": [],
  "modules": {
   "main": {
    "module": "main",
@@ -9,7 +171,18 @@
    "functions": [
     "main"
    ],
-   "group": "entry"
+   "group": "entry",
+   "desc": {
+    "area": "shell",
+    "cs": [
+     "Spuštění programu",
+     "Vstupní bod: nastaví prostředí a otevře hlavní okno."
+    ],
+    "en": [
+     "Program start",
+     "Entry point: prepares the environment and opens the main window."
+    ]
+   }
   },
   "core": {
    "module": "core",
@@ -18,7 +191,18 @@
    "doc": "",
    "classes": [],
    "functions": [],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Balíček core",
+     "Logika programu (bez obrazovek)."
+    ],
+    "en": [
+     "core package",
+     "Program logic (no screens)."
+    ]
+   }
   },
   "core.adb_manager": {
    "module": "core.adb_manager",
@@ -33,7 +217,18 @@
     }
    ],
    "functions": [],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "android",
+    "cs": [
+     "Spojení s Androidem",
+     "Komunikace s telefonem přes ADB (Android Debug Bridge): najde telefon, posílá příkazy, stahuje soubory."
+    ],
+    "en": [
+     "Android connection",
+     "Talks to the phone over ADB (Android Debug Bridge): finds the phone, sends commands, downloads files."
+    ]
+   }
   },
   "core.adump": {
    "module": "core.adump",
@@ -42,7 +237,18 @@
    "doc": "Readers for Android physical dump images (raw/sparse, GPT, ext4, ABX).",
    "classes": [],
    "functions": [],
-   "group": "core.adump"
+   "group": "core.adump",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Čtečky obrazů Androidu",
+     "Balíček čteček pro obrazy paměti Androidu."
+    ],
+    "en": [
+     "Android image readers",
+     "Package of readers for Android memory images."
+    ]
+   }
   },
   "core.adump.abx": {
    "module": "core.adump.abx",
@@ -60,7 +266,18 @@
     "parse_abx",
     "parse_xml"
    ],
-   "group": "core.adump"
+   "group": "core.adump",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Binární XML Androidu",
+     "Převede systémové soubory Androidu 12+ uložené v binárním XML do čitelné podoby."
+    ],
+    "en": [
+     "Android binary XML",
+     "Turns Android 12+ system files stored as binary XML into readable form."
+    ]
+   }
   },
   "core.adump.ext4": {
    "module": "core.adump.ext4",
@@ -94,7 +311,18 @@
    "functions": [
     "fmt_ts"
    ],
-   "group": "core.adump"
+   "group": "core.adump",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Souborový systém ext4",
+     "Čte soubory a složky ze systému ext4, který používá většina Androidů."
+    ],
+    "en": [
+     "ext4 file system",
+     "Reads files and folders from ext4, the file system most Android phones use."
+    ]
+   }
   },
   "core.adump.f2fs": {
    "module": "core.adump.f2fs",
@@ -116,7 +344,18 @@
     }
    ],
    "functions": [],
-   "group": "core.adump"
+   "group": "core.adump",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Souborový systém F2FS",
+     "Čte soubory a složky ze systému F2FS (Samsung, Motorola a další)."
+    ],
+    "en": [
+     "F2FS file system",
+     "Reads files and folders from F2FS (Samsung, Motorola and others)."
+    ]
+   }
   },
   "core.adump.image": {
    "module": "core.adump.image",
@@ -155,7 +394,18 @@
     "list_partitions",
     "pick_userdata"
    ],
-   "group": "core.adump"
+   "group": "core.adump",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Obraz paměti a oddíly",
+     "Otevře obraz (i komprimovaný 'sparse'), najde v něm oddíly a pozná, jaký souborový systém obsahují."
+    ],
+    "en": [
+     "Image and partitions",
+     "Opens the image (also compressed 'sparse' ones), finds its partitions and tells which file system they hold."
+    ]
+   }
   },
   "core.android_ab": {
    "module": "core.android_ab",
@@ -183,7 +433,18 @@
     "ab_is_encrypted",
     "extract_android_backup"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "backups",
+    "cs": [
+     "ADB záloha (.ab)",
+     "Rozbalí zálohu Androidu ve formátu .ab (i se heslem); stejný formát je ukrytý i v zálohách Xiaomi."
+    ],
+    "en": [
+     "ADB backup (.ab)",
+     "Unpacks an Android .ab backup (also password-protected); the same format hides inside Xiaomi backups."
+    ]
+   }
   },
   "core.android_dump": {
    "module": "core.android_dump",
@@ -205,7 +466,18 @@
     }
    ],
    "functions": [],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Rozbor dumpu Androidu",
+     "Z kopie paměti Androidu najde datový oddíl a vytáhne z něj kontakty, SMS, hovory, WhatsApp, prohlížeč, Wi-Fi, Bluetooth, účty, aplikace a fotky."
+    ],
+    "en": [
+     "Android dump analysis",
+     "Finds the data partition in an Android memory copy and extracts contacts, SMS, calls, WhatsApp, browser, Wi-Fi, Bluetooth, accounts, apps and photos."
+    ]
+   }
   },
   "core.backup_importer": {
    "module": "core.backup_importer",
@@ -228,7 +500,18 @@
     "format_available",
     "smartswitch_folder"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "backups",
+    "cs": [
+     "Import záloh",
+     "Pozná typ zálohy, rozbalí ji (i zašifrovanou) a spustí čtení jednotlivých druhů dat. Výsledek uloží do stejných tabulek jako extrakce z telefonu."
+    ],
+    "en": [
+     "Backup import",
+     "Recognises the backup type, unpacks it (also encrypted ones) and runs the readers for each kind of data. Saves the result in the same tables as a phone extraction."
+    ]
+   }
   },
   "core.backup_parsers": {
    "module": "core.backup_parsers",
@@ -258,7 +541,18 @@
     "notes_from_db",
     "apps_from_packages_xml"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "backups",
+    "cs": [
+     "Čtečky dat ze záloh",
+     "Převádí databáze a soubory ze zálohy (kontakty, SMS, hovory, Wi-Fi, kalendář, prohlížeč, poznámky, aplikace) do jednotných tabulek."
+    ],
+    "en": [
+     "Backup data readers",
+     "Turns databases and files from a backup (contacts, SMS, calls, Wi-Fi, calendar, browser, notes, apps) into uniform tables."
+    ]
+   }
   },
   "core.backup_results": {
    "module": "core.backup_results",
@@ -276,7 +570,18 @@
     "device_info_from_summary",
     "results_from_output"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "backups",
+    "cs": [
+     "Výsledky importu",
+     "Načte hotový import zpět, aby se dal zobrazit v tabulkách a reportech."
+    ],
+    "en": [
+     "Import results",
+     "Loads a finished import back so it can be shown in tables and reports."
+    ]
+   }
   },
   "core.bypass": {
    "module": "core.bypass",
@@ -291,7 +596,18 @@
     }
    ],
    "functions": [],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "android",
+    "cs": [
+     "Přístup k zamčenému telefonu",
+     "Postupy pro oprávněný přístup k zamčenému Androidu: zadání známého kódu, odstranění zámku přes root/TWRP, ochrana FRP."
+    ],
+    "en": [
+     "Locked phone access",
+     "Procedures for authorised access to a locked Android: entering a known code, removing the lock via root/TWRP, FRP protection."
+    ]
+   }
   },
   "core.case_tags": {
    "module": "core.case_tags",
@@ -320,7 +636,18 @@
     "run_keywords",
     "load_case_context"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "Štítky a záznam činnosti",
+     "Štítky vyšetřovatele u záznamů (např. 'důležité'), seznamy klíčových slov a záznam, kdo co kdy označil."
+    ],
+    "en": [
+     "Tags and audit trail",
+     "Examiner's tags on records (e.g. 'important'), keyword lists and a log of who tagged what and when."
+    ]
+   }
   },
   "core.contacts_xlsx": {
    "module": "core.contacts_xlsx",
@@ -331,7 +658,18 @@
    "functions": [
     "write_name_numbers_xlsx"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "reports",
+    "cs": [
+     "Kontakty do Excelu",
+     "Jednoduchý Excel se jmény a telefonními čísly."
+    ],
+    "en": [
+     "Contacts to Excel",
+     "Simple Excel sheet with names and phone numbers."
+    ]
+   }
   },
   "core.evidence": {
    "module": "core.evidence",
@@ -343,7 +681,18 @@
     "generate_manifest",
     "verify_manifest"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "reports",
+    "cs": [
+     "Důkazní manifest",
+     "Ke každému souboru spočítá otisk (MD5, SHA-256) a později ověří, že nic nebylo změněno, smazáno ani přidáno."
+    ],
+    "en": [
+     "Evidence manifest",
+     "Computes a fingerprint (MD5, SHA-256) of every file and later verifies nothing was changed, deleted or added."
+    ]
+   }
   },
   "core.export_formats": {
    "module": "core.export_formats",
@@ -354,7 +703,18 @@
    "functions": [
     "export_tables"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "reports",
+    "cs": [
+     "Export tabulek",
+     "Uloží tabulky dat také jako CSV, Excel a HTML pro další zpracování."
+    ],
+    "en": [
+     "Table export",
+     "Also saves the data tables as CSV, Excel and HTML for further work."
+    ]
+   }
   },
   "core.extractor": {
    "module": "core.extractor",
@@ -374,7 +734,18 @@
     }
    ],
    "functions": [],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "android",
+    "cs": [
+     "Extrakce z Androidu",
+     "Vlastní získávání dat z telefonu: kontakty, SMS, hovory, aplikace, fotky, dokumenty, Wi-Fi, účty, prohlížeč, kontrolní součty souborů a smazaná data (s rootem)."
+    ],
+    "en": [
+     "Android extraction",
+     "The actual acquisition from the phone: contacts, SMS, calls, apps, photos, documents, Wi-Fi, accounts, browser, file hashes and deleted data (with root)."
+    ]
+   }
   },
   "core.i18n": {
    "module": "core.i18n",
@@ -390,7 +761,18 @@
     "field_label",
     "retranslate"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Překlady",
+     "Všechny texty programu v češtině a angličtině; přepínání jazyka."
+    ],
+    "en": [
+     "Translations",
+     "All program texts in Czech and English; language switching."
+    ]
+   }
   },
   "core.ios_backup_crypto": {
    "module": "core.ios_backup_crypto",
@@ -410,7 +792,18 @@
     }
    ],
    "functions": [],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "ios",
+    "cs": [
+     "Dešifrování zálohy iPhonu",
+     "S heslem zálohy odemkne šifrovanou zálohu - díky tomu jsou k dispozici i data jako WhatsApp bez jailbreaku."
+    ],
+    "en": [
+     "iPhone backup decryption",
+     "Unlocks an encrypted backup with its password - this makes data such as WhatsApp available without a jailbreak."
+    ]
+   }
   },
   "core.ios_backup_parser": {
    "module": "core.ios_backup_parser",
@@ -446,7 +839,18 @@
    "functions": [
     "find_itunes_backups"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "ios",
+    "cs": [
+     "Čtení zálohy iPhonu",
+     "Z iTunes/Finder zálohy vytáhne zprávy, hovory, kontakty, poznámky, kalendář, Safari, fotky, WhatsApp, Viber a další."
+    ],
+    "en": [
+     "iPhone backup reader",
+     "Pulls messages, calls, contacts, notes, calendar, Safari, photos, WhatsApp, Viber and more out of an iTunes/Finder backup."
+    ]
+   }
   },
   "core.ios_extractor": {
    "module": "core.ios_extractor",
@@ -466,7 +870,18 @@
     }
    ],
    "functions": [],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "ios",
+    "cs": [
+     "Extrakce z iPhonu",
+     "Získání dat přímo z připojeného iPhonu: informace o zařízení, nainstalované aplikace a fotky."
+    ],
+    "en": [
+     "iPhone extraction",
+     "Acquires data straight from the connected iPhone: device information, installed apps and photos."
+    ]
+   }
   },
   "core.ios_manager": {
    "module": "core.ios_manager",
@@ -488,7 +903,18 @@
    "functions": [
     "has_pymobiledevice"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "ios",
+    "cs": [
+     "Spojení s iPhonem",
+     "Komunikace s připojeným iPhonem (knihovna pymobiledevice3): informace o zařízení a přístup ke službám."
+    ],
+    "en": [
+     "iPhone connection",
+     "Talks to the connected iPhone (pymobiledevice3 library): device information and access to its services."
+    ]
+   }
   },
   "core.ios_ramdisk": {
    "module": "core.ios_ramdisk",
@@ -510,7 +936,18 @@
    "functions": [
     "paramiko_available"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "ios",
+    "cs": [
+     "Akvizice přes ramdisk",
+     "Kopírování dat z iPhonu spuštěného do speciálního ramdisku (checkm8) přes SSH - pro starší modely."
+    ],
+    "en": [
+     "Ramdisk acquisition",
+     "Copies data from an iPhone booted into a special ramdisk (checkm8) over SSH - for older models."
+    ]
+   }
   },
   "core.leapp": {
    "module": "core.leapp",
@@ -543,7 +980,18 @@
     "html_index",
     "load_imported"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "ALEAPP / iLEAPP",
+     "Spustí známé open-source nástroje ALEAPP/iLEAPP nad daty případu a jejich výsledky přidá do případu."
+    ],
+    "en": [
+     "ALEAPP / iLEAPP",
+     "Runs the well-known open-source tools ALEAPP/iLEAPP on the case data and adds their results to the case."
+    ]
+   }
   },
   "core.pathsafe": {
    "module": "core.pathsafe",
@@ -558,7 +1006,18 @@
     "unique_path",
     "safe_extract_tar"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Bezpečné názvy souborů",
+     "Upraví názvy souborů z telefonu tak, aby šly uložit ve Windows a nemohly zapisovat mimo složku případu."
+    ],
+    "en": [
+     "Safe file names",
+     "Adjusts file names from the phone so Windows can store them and they cannot write outside the case folder."
+    ]
+   }
   },
   "core.report": {
    "module": "core.report",
@@ -578,7 +1037,18 @@
     "generate_report",
     "generate_tagged_reports"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "reports",
+    "cs": [
+     "Reporty",
+     "Vytvoří PDF, HTML a Excel report případu: titulní strana, obsah, údaje o zařízení a tabulky dat."
+    ],
+    "en": [
+     "Reports",
+     "Builds the PDF, HTML and Excel report of the case: title page, contents, device details and data tables."
+    ]
+   }
   },
   "core.report_columns": {
    "module": "core.report_columns",
@@ -595,7 +1065,18 @@
     "grouped",
     "device_rows"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "reports",
+    "cs": [
+     "Sloupce reportu",
+     "Určuje, které údaje a v jakém pořadí se v reportu u každé tabulky ukážou."
+    ],
+    "en": [
+     "Report columns",
+     "Decides which details, and in which order, each report table shows."
+    ]
+   }
   },
   "core.report_integrity": {
    "module": "core.report_integrity",
@@ -609,7 +1090,18 @@
     "data_file_hashes",
     "integrity"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "reports",
+    "cs": [
+     "Integrita v reportu",
+     "Kapitola reportu s kontrolními součty a záznamem o průběhu akvizice."
+    ],
+    "en": [
+     "Integrity in the report",
+     "Report chapter with checksums and the acquisition log."
+    ]
+   }
   },
   "core.s30": {
    "module": "core.s30",
@@ -618,7 +1110,18 @@
    "doc": "SC6531E Dump Analyzer – extracts user data from Spreadtrum SC6531E (MOCOR) phone flash dumps.",
    "classes": [],
    "functions": [],
-   "group": "core.s30"
+   "group": "core.s30",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Analyzátor Nokia S30+",
+     "Samostatný analyzátor výpisů paměti telefonů se Spreadtrum SC6531E (sdílený i jako samostatný program)."
+    ],
+    "en": [
+     "Nokia S30+ analyser",
+     "Stand-alone analyser for memory dumps of Spreadtrum SC6531E phones (also shipped as a separate program)."
+    ]
+   }
   },
   "core.s30.analyzer": {
    "module": "core.s30.analyzer",
@@ -643,7 +1146,18 @@
     "normalize_number",
     "decode_tpdu"
    ],
-   "group": "core.s30"
+   "group": "core.s30",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Dekodér paměti Nokia",
+     "Najde v paměti kontakty, SMS, hovory a soubory a dekóduje je."
+    ],
+    "en": [
+     "Nokia memory decoder",
+     "Finds contacts, SMS, calls and files in the memory and decodes them."
+    ]
+   }
   },
   "core.s30.demo": {
    "module": "core.s30.demo",
@@ -679,7 +1193,18 @@
     "build_dump",
     "main"
    ],
-   "group": "core.s30"
+   "group": "core.s30",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Ukázkový výpis Nokia",
+     "Vyrobí umělý výpis paměti pro předvedení a testy."
+    ],
+    "en": [
+     "Nokia demo dump",
+     "Creates an artificial memory dump for demonstrations and tests."
+    ]
+   }
   },
   "core.s30.export": {
    "module": "core.s30.export",
@@ -694,7 +1219,18 @@
     "write_vcard",
     "export"
    ],
-   "group": "core.s30"
+   "group": "core.s30",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Export Nokia",
+     "Uloží výsledky do CSV, vizitek (vCard) a vytažených souborů."
+    ],
+    "en": [
+     "Nokia export",
+     "Saves the results as CSV, contact cards (vCard) and extracted files."
+    ]
+   }
   },
   "core.s30.i18n": {
    "module": "core.s30.i18n",
@@ -711,7 +1247,18 @@
     "load_lang",
     "save_lang"
    ],
-   "group": "core.s30"
+   "group": "core.s30",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Překlady analyzátoru Nokia",
+     "České a anglické texty samostatného analyzátoru."
+    ],
+    "en": [
+     "Nokia analyser texts",
+     "Czech and English texts of the stand-alone analyser."
+    ]
+   }
   },
   "core.s30.pipeline": {
    "module": "core.s30.pipeline",
@@ -722,7 +1269,18 @@
    "functions": [
     "run_analysis"
    ],
-   "group": "core.s30"
+   "group": "core.s30",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Průběh rozboru Nokia",
+     "Celý rozbor krok za krokem: načtení, dekódování, export, report."
+    ],
+    "en": [
+     "Nokia analysis run",
+     "The whole analysis step by step: load, decode, export, report."
+    ]
+   }
   },
   "core.s30.report": {
    "module": "core.s30.report",
@@ -733,7 +1291,18 @@
    "functions": [
     "build_pdf"
    ],
-   "group": "core.s30"
+   "group": "core.s30",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Report Nokia",
+     "PDF report z rozboru tlačítkové Nokie."
+    ],
+    "en": [
+     "Nokia report",
+     "PDF report of the Nokia feature-phone analysis."
+    ]
+   }
   },
   "core.s30_dump": {
    "module": "core.s30_dump",
@@ -748,7 +1317,18 @@
     "summary",
     "run_s30_analysis"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Rozbor Nokia S30+",
+     "Spustí rozbor výpisu paměti tlačítkové Nokie a výsledky převede do formátu ForenziQ."
+    ],
+    "en": [
+     "Nokia S30+ analysis",
+     "Runs the analysis of a Nokia feature-phone memory dump and converts the results to the ForenziQ format."
+    ]
+   }
   },
   "core.search_index": {
    "module": "core.search_index",
@@ -779,7 +1359,18 @@
     "build_index",
     "fts_query"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "Vyhledávací rejstřík",
+     "Rejstřík všech záznamů, díky kterému je hledání rychlé, ignoruje diakritiku a zvládá i čínštinu či arabštinu."
+    ],
+    "en": [
+     "Search index",
+     "Index of all records that makes search fast, ignores accents and handles e.g. Chinese or Arabic."
+    ]
+   }
   },
   "core.settings": {
    "module": "core.settings",
@@ -792,7 +1383,18 @@
     "get",
     "save"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Uložená nastavení",
+     "Ukládá a načítá nastavení uživatele."
+    ],
+    "en": [
+     "Stored settings",
+     "Saves and loads the user's settings."
+    ]
+   }
   },
   "core.smartswitch": {
    "module": "core.smartswitch",
@@ -850,7 +1452,18 @@
     "app_actions",
     "sbrowser_bookmarks"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "backups",
+    "cs": [
+     "Samsung Smart Switch",
+     "Dešifruje a čte zálohy Samsung Smart Switch z počítače i z karty/USB disku."
+    ],
+    "en": [
+     "Samsung Smart Switch",
+     "Decrypts and reads Samsung Smart Switch backups made on a PC or on a card/USB drive."
+    ]
+   }
   },
   "core.smartswitch_inventory": {
    "module": "core.smartswitch_inventory",
@@ -861,7 +1474,18 @@
    "functions": [
     "build_inventory"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "backups",
+    "cs": [
+     "Obsah zálohy Samsung",
+     "Soupis, co záloha Samsung obsahuje a co se z ní podařilo načíst."
+    ],
+    "en": [
+     "Samsung backup contents",
+     "Inventory of what a Samsung backup contains and what could be read from it."
+    ]
+   }
   },
   "core.version": {
    "module": "core.version",
@@ -872,7 +1496,18 @@
    "functions": [
     "full_version"
    ],
-   "group": "core"
+   "group": "core",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Verze programu",
+     "Jediné místo, kde je uvedené číslo verze."
+    ],
+    "en": [
+     "Program version",
+     "The single place holding the version number."
+    ]
+   }
   },
   "gui": {
    "module": "gui",
@@ -881,7 +1516,18 @@
    "doc": "",
    "classes": [],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Balíček gui",
+     "Obrazovky programu."
+    ],
+    "en": [
+     "gui package",
+     "Program screens."
+    ]
+   }
   },
   "gui.android_dump_panel": {
    "module": "gui.android_dump_panel",
@@ -898,7 +1544,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Panel dumpu Androidu",
+     "Výběr obrazu paměti, oddílu a dat k rozboru."
+    ],
+    "en": [
+     "Android dump panel",
+     "Choosing the memory image, the partition and the data to analyse."
+    ]
+   }
   },
   "gui.app": {
    "module": "gui.app",
@@ -922,7 +1579,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "shell",
+    "cs": [
+     "Hlavní okno",
+     "Srdce aplikace: nabídka vlevo, horní lišta s tlačítky reportů a přepínání mezi panely. Propojuje všechny ostatní části."
+    ],
+    "en": [
+     "Main window",
+     "Heart of the application: left menu, top bar with report buttons and switching between panels. Connects all the other parts."
+    ]
+   }
   },
   "gui.backup_panel": {
    "module": "gui.backup_panel",
@@ -939,7 +1607,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "backups",
+    "cs": [
+     "Panel záloh",
+     "Obrazovka pro výběr zálohy, formátu, hesla a dat k načtení."
+    ],
+    "en": [
+     "Backup panel",
+     "Screen for choosing a backup, its format, password and the data to load."
+    ]
+   }
   },
   "gui.bypass_panel": {
    "module": "gui.bypass_panel",
@@ -956,7 +1635,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "android",
+    "cs": [
+     "Panel odemčení",
+     "Obrazovka pro postupy odemčení s upozorněními a stavem zařízení."
+    ],
+    "en": [
+     "Unlock panel",
+     "Screen for the unlock procedures, with warnings and the device state."
+    ]
+   }
   },
   "gui.comparison": {
    "module": "gui.comparison",
@@ -975,7 +1665,18 @@
    "functions": [
     "compare_extractions"
    ],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "Porovnání záloh",
+     "Porovná dvě extrakce a ukáže, co přibylo, co zmizelo a co se změnilo."
+    ],
+    "en": [
+     "Backup comparison",
+     "Compares two extractions and shows what was added, removed or changed."
+    ]
+   }
   },
   "gui.dashboard": {
    "module": "gui.dashboard",
@@ -992,7 +1693,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "shell",
+    "cs": [
+     "Přehled zařízení",
+     "Karty s údaji o připojeném telefonu: model, verze Androidu, stav baterie."
+    ],
+    "en": [
+     "Device overview",
+     "Cards with details of the connected phone: model, Android version, battery level."
+    ]
+   }
   },
   "gui.extraction": {
    "module": "gui.extraction",
@@ -1009,7 +1721,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "android",
+    "cs": [
+     "Panel extrakce",
+     "Obrazovka, kde uživatel vybere, co se má z telefonu stáhnout, a sleduje průběh."
+    ],
+    "en": [
+     "Extraction panel",
+     "Screen where the user picks what to download from the phone and follows the progress."
+    ]
+   }
   },
   "gui.iconset": {
    "module": "gui.iconset",
@@ -1020,7 +1743,18 @@
    "functions": [
     "module_icon"
    ],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Ikony",
+     "Načítání ikon jednotlivých modulů."
+    ],
+    "en": [
+     "Icons",
+     "Loads the module icons."
+    ]
+   }
   },
   "gui.ios_backup_panel": {
    "module": "gui.ios_backup_panel",
@@ -1037,7 +1771,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "ios",
+    "cs": [
+     "Panel záloh iPhonu",
+     "Výběr zálohy iPhonu, zadání hesla a volba, co se má načíst."
+    ],
+    "en": [
+     "iPhone backup panel",
+     "Choosing an iPhone backup, entering its password and what to load."
+    ]
+   }
   },
   "gui.ios_panel": {
    "module": "gui.ios_panel",
@@ -1054,7 +1799,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "ios",
+    "cs": [
+     "Panel iPhonu",
+     "Obrazovka pro extrakci z připojeného iPhonu."
+    ],
+    "en": [
+     "iPhone panel",
+     "Screen for extraction from the connected iPhone."
+    ]
+   }
   },
   "gui.ios_ramdisk_panel": {
    "module": "gui.ios_ramdisk_panel",
@@ -1071,7 +1827,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "ios",
+    "cs": [
+     "Panel ramdisku",
+     "Obrazovka pro připojení k ramdisku a výběr dat."
+    ],
+    "en": [
+     "Ramdisk panel",
+     "Screen for connecting to the ramdisk and choosing the data."
+    ]
+   }
   },
   "gui.leapp_panel": {
    "module": "gui.leapp_panel",
@@ -1088,7 +1855,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "Panel ALEAPP / iLEAPP",
+     "Obrazovka pro nastavení a spuštění ALEAPP/iLEAPP."
+    ],
+    "en": [
+     "ALEAPP / iLEAPP panel",
+     "Screen for setting up and running ALEAPP/iLEAPP."
+    ]
+   }
   },
   "gui.logo": {
    "module": "gui.logo",
@@ -1100,7 +1878,18 @@
     "render_logo",
     "logo_ctk_image"
    ],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Logo",
+     "Kreslí logo ForenziQ v levém panelu."
+    ],
+    "en": [
+     "Logo",
+     "Draws the ForenziQ logo in the side bar."
+    ]
+   }
   },
   "gui.map_panel": {
    "module": "gui.map_panel",
@@ -1117,7 +1906,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "Mapa",
+     "Zobrazí na mapě místa, kde byly pořízeny fotografie (podle GPS v EXIF)."
+    ],
+    "en": [
+     "Map",
+     "Shows on a map where photos were taken (from GPS in EXIF)."
+    ]
+   }
   },
   "gui.results_panel": {
    "module": "gui.results_panel",
@@ -1141,7 +1941,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "Výsledky",
+     "Tabulky se všemi získanými daty; vlevo seznam kategorií, vpravo záznamy s detailem."
+    ],
+    "en": [
+     "Results",
+     "Tables with all acquired data; categories on the left, records with details on the right."
+    ]
+   }
   },
   "gui.s30_panel": {
    "module": "gui.s30_panel",
@@ -1158,7 +1969,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "dumps",
+    "cs": [
+     "Panel Nokia S30+",
+     "Obrazovka pro výběr výpisu paměti Nokie a spuštění rozboru."
+    ],
+    "en": [
+     "Nokia S30+ panel",
+     "Screen for choosing the Nokia memory dump and starting the analysis."
+    ]
+   }
   },
   "gui.scroll_dropdown": {
    "module": "gui.scroll_dropdown",
@@ -1175,7 +1997,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Rozbalovací seznam",
+     "Rozbalovací výběr s posuvníkem pro dlouhé seznamy."
+    ],
+    "en": [
+     "Dropdown list",
+     "Drop-down selector with a scroll bar for long lists."
+    ]
+   }
   },
   "gui.search_panel": {
    "module": "gui.search_panel",
@@ -1195,7 +2028,18 @@
     "source_label",
     "record_summary"
    ],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "Hledání",
+     "Hledá slovo, číslo nebo jméno napříč všemi daty najednou, i podle seznamů klíčových slov."
+    ],
+    "en": [
+     "Search",
+     "Finds a word, number or name across all the data at once, also by keyword lists."
+    ]
+   }
   },
   "gui.settings_panel": {
    "module": "gui.settings_panel",
@@ -1212,7 +2056,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "shell",
+    "cs": [
+     "Nastavení",
+     "Údaje vyšetřovatele a loga, která se tisknou na titulní stranu reportu."
+    ],
+    "en": [
+     "Settings",
+     "Examiner details and logos printed on the report's title page."
+    ]
+   }
   },
   "gui.tagging": {
    "module": "gui.tagging",
@@ -1233,7 +2088,18 @@
     "confirm",
     "popup_tag_menu"
    ],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "Okna pro štítky",
+     "Dialogy pro přidání štítků a správu seznamů klíčových slov."
+    ],
+    "en": [
+     "Tagging dialogs",
+     "Dialogs for adding tags and managing keyword lists."
+    ]
+   }
   },
   "gui.theme": {
    "module": "gui.theme",
@@ -1292,7 +2158,18 @@
     "checkbox",
     "pack_row"
    ],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Vzhled",
+     "Jednotné barvy, písma a ovládací prvky všech obrazovek."
+    ],
+    "en": [
+     "Look and feel",
+     "Shared colours, fonts and controls of all screens."
+    ]
+   }
   },
   "gui.timeline": {
    "module": "gui.timeline",
@@ -1318,7 +2195,18 @@
    "functions": [
     "load_events"
    ],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "analysis",
+    "cs": [
+     "Časová osa",
+     "Všechny události (zprávy, hovory, fotky, návštěvy webů...) seřazené podle času."
+    ],
+    "en": [
+     "Timeline",
+     "All events (messages, calls, photos, web visits...) in time order."
+    ]
+   }
   },
   "gui.wifi_dialog": {
    "module": "gui.wifi_dialog",
@@ -1335,7 +2223,18 @@
     }
    ],
    "functions": [],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "shell",
+    "cs": [
+     "Připojení přes Wi-Fi",
+     "Průvodce bezdrátovým připojením telefonu s Androidem (ADB přes Wi-Fi)."
+    ],
+    "en": [
+     "Wi-Fi connection",
+     "Wizard for connecting an Android phone wirelessly (ADB over Wi-Fi)."
+    ]
+   }
   },
   "gui.window_start": {
    "module": "gui.window_start",
@@ -1355,7 +2254,18 @@
     "window_rect",
     "win32_maximize"
    ],
-   "group": "gui"
+   "group": "gui",
+   "desc": {
+    "area": "common",
+    "cs": [
+     "Otevření okna",
+     "Zajistí, že se okno otevře maximalizované na správném monitoru."
+    ],
+    "en": [
+     "Window start",
+     "Makes the window open maximised on the right monitor."
+    ]
+   }
   },
   "tests.conftest": {
    "module": "tests.conftest",
@@ -1368,7 +2278,18 @@
     "tk_root",
     "run_mainloop_until"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "conftest",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "conftest",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.fixtures.fake_leapp": {
    "module": "tests.fixtures.fake_leapp",
@@ -1377,7 +2298,18 @@
    "doc": "",
    "classes": [],
    "functions": [],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "fake_leapp",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "fake_leapp",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.fixtures.slow_tool": {
    "module": "tests.fixtures.slow_tool",
@@ -1386,7 +2318,18 @@
    "doc": "",
    "classes": [],
    "functions": [],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "slow_tool",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "slow_tool",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.ios_builder": {
    "module": "tests.ios_builder",
@@ -1404,7 +2347,18 @@
     "aes_cbc_encrypt",
     "file_id"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "ios_builder",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "ios_builder",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.mkext4": {
    "module": "tests.mkext4",
@@ -1422,7 +2376,18 @@
     "build",
     "write_tree"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "mkext4",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "mkext4",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.mkf2fs": {
    "module": "tests.mkf2fs",
@@ -1439,7 +2404,18 @@
    "functions": [
     "build"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "mkf2fs",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "mkf2fs",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.ss_builder": {
    "module": "tests.ss_builder",
@@ -1456,7 +2432,18 @@
     "enc_with",
     "build_mobile"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "ss_builder",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "ss_builder",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.test_adump": {
    "module": "tests.test_adump",
@@ -1483,7 +2470,18 @@
     "test_superblock_scan_without_partition_table",
     "test_abx_and_plain_xml"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_adump",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_adump",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.test_architecture": {
    "module": "tests.test_architecture",
@@ -1499,7 +2497,18 @@
     "test_no_import_cycles",
     "test_architecture_docs_are_current"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_architecture",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_architecture",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.test_evidence_and_exports": {
    "module": "tests.test_evidence_and_exports",
@@ -1520,7 +2529,18 @@
     "test_export_nothing_requested",
     "test_contacts_xlsx_literal"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_evidence_and_exports",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_evidence_and_exports",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.test_ios_backup": {
    "module": "tests.test_ios_backup",
@@ -1539,7 +2559,18 @@
     "test_keybag_rejects_wrong_password",
     "test_decrypt_file_strips_padding"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_ios_backup",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_ios_backup",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.test_leapp": {
    "module": "tests.test_leapp",
@@ -1556,7 +2587,18 @@
     "test_exe_architecture_check",
     "test_panel_run"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_leapp",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_leapp",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.test_pathsafe": {
    "module": "tests.test_pathsafe",
@@ -1574,7 +2616,18 @@
     "test_smartswitch_local_parts",
     "test_keyword_list_names"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_pathsafe",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_pathsafe",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.test_report_columns": {
    "module": "tests.test_report_columns",
@@ -1591,7 +2644,18 @@
     "test_note_text",
     "test_groups_in_report_order"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_report_columns",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_report_columns",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.test_smartswitch": {
    "module": "tests.test_smartswitch",
@@ -1626,7 +2690,18 @@
     "test_mobile_password_dummy_format",
     "test_info_file_opens_the_whole_backup"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_smartswitch",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_smartswitch",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tests.test_tags_and_index": {
    "module": "tests.test_tags_and_index",
@@ -1644,12 +2719,45 @@
     "test_tag_popup_menu_toggles",
     "test_results_panel_tagging"
    ],
-   "group": "tests"
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_tags_and_index",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_tags_and_index",
+     "Automated test or developer tool."
+    ]
+   }
+  },
+  "tools.arch_descriptions": {
+   "module": "tools.arch_descriptions",
+   "path": "tools/arch_descriptions.py",
+   "lines": 256,
+   "doc": "Plain-language descriptions for the architecture map (tools/arch_graph.py).",
+   "classes": [],
+   "functions": [
+    "describe"
+   ],
+   "group": "tools",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "arch_descriptions",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "arch_descriptions",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tools.arch_graph": {
    "module": "tools.arch_graph",
    "path": "tools/arch_graph.py",
-   "lines": 507,
+   "lines": 341,
    "doc": "Generate an architecture / dependency map of ForenziQ from the source code.",
    "classes": [
     {
@@ -1672,7 +2780,18 @@
     "write_html",
     "main"
    ],
-   "group": "tools"
+   "group": "tools",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "arch_graph",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "arch_graph",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tools.screenshots.make_demo": {
    "module": "tools.screenshots.make_demo",
@@ -1686,7 +2805,18 @@
     "make_photos",
     "main"
    ],
-   "group": "tools"
+   "group": "tools",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "make_demo",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "make_demo",
+     "Automated test or developer tool."
+    ]
+   }
   },
   "tools.screenshots.shoot": {
    "module": "tools.screenshots.shoot",
@@ -1711,7 +2841,18 @@
     "s_end",
     "run"
    ],
-   "group": "tools"
+   "group": "tools",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "shoot",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "shoot",
+     "Automated test or developer tool."
+    ]
+   }
   }
  },
  "edges": [
