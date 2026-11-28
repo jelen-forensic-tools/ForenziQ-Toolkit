@@ -1001,7 +1001,6 @@ class BackupImporter:
                     SELECT display_name, data1
                     FROM view_data
                     WHERE data1 IS NOT NULL
-                    LIMIT 5000
                 """)
                 for row in rows2:
                     contacts.append({
@@ -1051,7 +1050,6 @@ class BackupImporter:
                 SELECT address, date, type, body, read
                 FROM sms
                 ORDER BY date DESC
-                LIMIT 10000
             """)
             for row in rows:
                 sms.append({
@@ -1119,7 +1117,6 @@ class BackupImporter:
                 SELECT number, date, duration, type, name
                 FROM calls
                 ORDER BY date DESC
-                LIMIT 5000
             """)
             for row in rows:
                 calls.append({
@@ -1180,7 +1177,7 @@ class BackupImporter:
             return []
         nets: list[dict] = []
         for table in ("wifi_settings", "network_list", "configured_networks"):
-            rows = _safe_query(conn, f"SELECT * FROM {table} LIMIT 500")
+            rows = _safe_query(conn, f"SELECT * FROM {table}")
             if rows:
                 for row in rows:
                     d = dict(row)
@@ -1225,7 +1222,6 @@ class BackupImporter:
                 SELECT title, description, dtstart, dtend, eventLocation
                 FROM Events
                 ORDER BY dtstart DESC
-                LIMIT 3000
             """)
             for row in rows:
                 events.append({
@@ -1279,7 +1275,6 @@ class BackupImporter:
                 SELECT url, title, visit_count, last_visit_time
                 FROM urls
                 ORDER BY last_visit_time DESC
-                LIMIT 5000
             """)
             for row in rows:
                 rows_out.append({
@@ -1296,7 +1291,6 @@ class BackupImporter:
                     SELECT url, title, visits, date
                     FROM history
                     ORDER BY date DESC
-                    LIMIT 5000
                 """)
                 for row in rows:
                     rows_out.append({
@@ -1309,7 +1303,7 @@ class BackupImporter:
 
             # AOSP bookmarks table (bookmark=1)
             for row in _safe_query(conn, """
-                SELECT url, title FROM bookmarks WHERE bookmark=1 LIMIT 2000
+                SELECT url, title FROM bookmarks WHERE bookmark=1
             """):
                 rows_out.append({
                     "type":  "bookmark",
@@ -1419,11 +1413,11 @@ class BackupImporter:
         try:
             # Try a range of schemas used by stock/Samsung/MIUI note apps
             for sql in (
-                "SELECT title, content, created FROM notes LIMIT 5000",
-                "SELECT title, content, createTime AS created FROM notes LIMIT 5000",
-                "SELECT title, content, date AS created FROM note LIMIT 5000",
-                "SELECT title AS title, content AS content, created FROM memo LIMIT 5000",
-                "SELECT '' AS title, content, created FROM memo LIMIT 5000",
+                "SELECT title, content, created FROM notes",
+                "SELECT title, content, createTime AS created FROM notes",
+                "SELECT title, content, date AS created FROM note",
+                "SELECT title AS title, content AS content, created FROM memo",
+                "SELECT '' AS title, content, created FROM memo",
             ):
                 rows = _safe_query(conn, sql)
                 if rows:

@@ -336,7 +336,7 @@ class iOSBackupParser:
             if fn:
                 fn(res, manifest_db)
             else:
-                res.error = f"Neznámý modul: {module}"
+                res.error = t("err.unknown_module").format(module=module)
         except Exception as e:
             res.error = str(e)
         return res
@@ -463,7 +463,7 @@ class iOSBackupParser:
                              "%AddressBook/AddressBook.sqlitedb%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "AddressBook.sqlitedb nenalezena"
+            res.error = t("err.not_found").format(name="AddressBook.sqlitedb")
             return
         data: list[dict] = []
         try:
@@ -504,7 +504,7 @@ class iOSBackupParser:
         db = self._find_file(manifest_db, "HomeDomain", "%SMS/sms.db%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "sms.db nenalezena"
+            res.error = t("err.not_found").format(name="sms.db")
             return
         data: list[dict] = []
         try:
@@ -514,7 +514,6 @@ class iOSBackupParser:
                 FROM message m
                 LEFT JOIN handle h ON m.handle_id = h.ROWID
                 ORDER BY m.date DESC
-                LIMIT 5000
             """)
             for row in cur.fetchall():
                 ts = row["date"]
@@ -542,7 +541,7 @@ class iOSBackupParser:
                              "%CallHistoryDB/CallHistory.storedata%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "CallHistory.storedata nenalezena"
+            res.error = t("err.not_found").format(name="CallHistory.storedata")
             return
         data: list[dict] = []
         try:
@@ -552,7 +551,6 @@ class iOSBackupParser:
                        ZORIGINATED, ZSERVICE_PROVIDER
                 FROM ZCALLRECORD
                 ORDER BY ZDATE DESC
-                LIMIT 2000
             """)
             for row in cur.fetchall():
                 dur = row["ZDURATION"]
@@ -585,7 +583,7 @@ class iOSBackupParser:
         db = self._find_file(manifest_db, "HomeDomain", "%NoteStore.sqlite%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "NoteStore.sqlite nenalezena"
+            res.error = t("err.not_found").format(name="NoteStore.sqlite")
             return
         data: list[dict] = []
         try:
@@ -619,7 +617,7 @@ class iOSBackupParser:
                              "%Calendar/Calendar.sqlitedb%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "Calendar.sqlitedb nenalezena"
+            res.error = t("err.not_found").format(name="Calendar.sqlitedb")
             return
         data: list[dict] = []
         try:
@@ -629,7 +627,6 @@ class iOSBackupParser:
                 FROM ZCALENDARITEM
                 WHERE ZSUMMARY IS NOT NULL
                 ORDER BY ZDTSTART DESC
-                LIMIT 2000
             """)
             for row in cur.fetchall():
                 data.append({
@@ -655,7 +652,7 @@ class iOSBackupParser:
                              "%Safari/History.db%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "Safari History.db nenalezena"
+            res.error = t("err.not_found").format(name="Safari History.db")
             return
         data: list[dict] = []
         try:
@@ -665,7 +662,6 @@ class iOSBackupParser:
                 FROM history_visits hv
                 JOIN history_items hi ON hv.history_item = hi.ROWID
                 ORDER BY hv.visit_time DESC
-                LIMIT 5000
             """)
             for row in cur.fetchall():
                 data.append({
@@ -712,7 +708,7 @@ class iOSBackupParser:
                              "%voicemail/voicemail.db%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "voicemail.db nenalezena"
+            res.error = t("err.not_found").format(name="voicemail.db")
             return
         data: list[dict] = []
         try:
@@ -789,7 +785,7 @@ class iOSBackupParser:
         db = self._find_file(manifest_db, "HomeDomain", "%SMS/sms.db%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "sms.db nenalezena"
+            res.error = t("err.not_found").format(name="sms.db")
             return
         data: list[dict] = []
         try:
@@ -798,7 +794,6 @@ class iOSBackupParser:
                 SELECT filename, mime_type, total_bytes, created_date, transfer_name
                 FROM attachment
                 ORDER BY created_date DESC
-                LIMIT 5000
             """)
             for row in cur.fetchall():
                 ts = row["created_date"]
@@ -830,7 +825,7 @@ class iOSBackupParser:
                              "%PhotoData/Photos.sqlite%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "Photos.sqlite nenalezena"
+            res.error = t("err.not_found").format(name="Photos.sqlite")
             return
         data: list[dict] = []
         try:
@@ -846,7 +841,6 @@ class iOSBackupParser:
                 FROM {table}
                 WHERE ZLATITUDE IS NOT NULL AND ZLATITUDE <> -180.0
                 ORDER BY ZDATECREATED DESC
-                LIMIT 10000
             """)
             for row in cur.fetchall():
                 data.append({
@@ -871,7 +865,7 @@ class iOSBackupParser:
         db = self._find_file_like(manifest_db, "%knowledgeC.db%")
         conn = self._open_db(db)
         if not conn:
-            res.error = "knowledgeC.db nenalezena"
+            res.error = t("err.not_found").format(name="knowledgeC.db")
             return
         data: list[dict] = []
         try:
@@ -881,7 +875,6 @@ class iOSBackupParser:
                 FROM ZOBJECT
                 WHERE ZSTREAMNAME = '/app/usage'
                 ORDER BY ZSTARTDATE DESC
-                LIMIT 5000
             """)
             for row in cur.fetchall():
                 start = row["ZSTARTDATE"]
@@ -930,7 +923,6 @@ class iOSBackupParser:
                 FROM ZWAMESSAGE m
                 LEFT JOIN ZWACHATSESSION cs ON m.ZCHATSESSION = cs.Z_PK
                 ORDER BY m.ZMESSAGEDATE DESC
-                LIMIT 5000
             """)
             for row in cur.fetchall():
                 data.append({
@@ -1005,7 +997,6 @@ class iOSBackupParser:
                 FROM ZVIBERMESSAGE
                 WHERE ZTEXT IS NOT NULL
                 ORDER BY ZDATE DESC
-                LIMIT 5000
             """)
             for row in cur.fetchall():
                 data.append({

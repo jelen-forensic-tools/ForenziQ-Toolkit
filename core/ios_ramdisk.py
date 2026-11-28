@@ -212,7 +212,7 @@ class iOSRamdiskAcquirer:
         res = RamdiskResult(module)
         spec = _SPECS.get(module)
         if not spec:
-            res.error = f"Neznámý modul: {module}"
+            res.error = t("err.unknown_module").format(module=module)
             return res
         try:
             remote_paths = self._resolve(spec)

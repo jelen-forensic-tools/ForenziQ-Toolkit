@@ -107,7 +107,7 @@ class Keybag:
     def unwrap_key_for_class(self, protection_class: int, wrapped: bytes) -> bytes:
         ck = self.class_keys.get(protection_class)
         if not ck or "KEY" not in ck:
-            raise ValueError(f"class key {protection_class} není dostupný")
+            raise ValueError(f"class key {protection_class} is not available")
         return aes_key_unwrap(ck["KEY"], wrapped)
 
 

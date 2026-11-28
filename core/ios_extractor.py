@@ -105,7 +105,7 @@ class iOSExtractor:
             elif module == "ios_photos":
                 self._do_photos(res)
             else:
-                res.error = f"Neznámý modul: {module}"
+                res.error = t("err.unknown_module").format(module=module)
         except Exception as e:
             res.error = str(e)
         return res

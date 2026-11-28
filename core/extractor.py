@@ -37,6 +37,24 @@ AGENT_MODULES = {
 }
 
 
+_PREVIEW_ROWS = 500
+
+
+def _preview_table(cur, table: str, db_entry: dict):
+    """Store a preview of an unknown table plus its real row count.
+
+    The whole database file is preserved in the output; the JSON only carries a
+    preview, so record how many rows exist to make the truncation visible.
+    """
+    cur.execute(f"SELECT * FROM [{table}] LIMIT {_PREVIEW_ROWS}")
+    rows = [dict(row) for row in cur.fetchall()]
+    db_entry["rows"][table] = rows
+    if len(rows) >= _PREVIEW_ROWS:
+        total = cur.execute(f"SELECT COUNT(*) FROM [{table}]").fetchone()[0]
+    else:
+        total = len(rows)
+    db_entry.setdefault("row_counts", {})[table] = total
+
 class ExtractionResult:
     @property
     def label(self) -> str:
@@ -346,7 +364,7 @@ class Extractor:
         )
         files = [p.strip() for p in paths_raw.split("\n") if p.strip()]
         total = len(files)
-        self._log(f"Nalezeno {total} mediálních souborů – zahajuji kopírování…")
+        self._log(t("ext.media_found").format(total=total))
 
         pulled = 0
         failed: list[str] = []
@@ -373,10 +391,10 @@ class Extractor:
                 failed.append(remote_path)
             if pulled % 20 == 0 or pulled == total:
                 remaining = total - pulled
-                self._log(f"  Zkopírováno {pulled}/{total} souborů  (zbývá {remaining})")
+                self._log(t("ext.copy_progress").format(pulled=pulled, total=total, remaining=remaining))
 
         if failed:
-            self._log(f"  ⚠ {len(failed)} souborů se nepodařilo stáhnout (originály).")
+            self._log(t("ext.media_failed").format(n=len(failed)))
 
         # Save the manifest
         manifest = {"total_found": len(files), "total_pulled": pulled,
@@ -404,7 +422,7 @@ class Extractor:
         )
         files = [p.strip() for p in paths_raw.split("\n") if p.strip()]
         total = len(files)
-        self._log(f"Nalezeno {total} dokumentů – zahajuji kopírování…")
+        self._log(t("ext.docs_found").format(total=total))
 
         pulled = 0
         for remote_path in files:
@@ -415,7 +433,7 @@ class Extractor:
             if self.adb.pull(remote_path, local_path):
                 pulled += 1
             remaining = total - pulled
-            self._log(f"  [{pulled}/{total}] {filename}  (zbývá {remaining})")
+            self._log(t("ext.doc_progress").format(pulled=pulled, total=total, filename=filename, remaining=remaining))
 
         manifest = {"total_found": len(files), "total_pulled": pulled, "files": files}
         path = os.path.join(self.output_dir, "documents_manifest.json")
@@ -523,7 +541,7 @@ class Extractor:
                    if f.strip() and f.strip() not in (".", "..")]
 
         total = len(entries)
-        self._log(f"Nalezeno {total} položek v /sdcard – stahuji KOMPLETNÍ strukturu…")
+        self._log(t("ext.sdcard_found").format(total=total))
 
         manifest_entries = []
         errors = []
@@ -535,7 +553,7 @@ class Extractor:
             remote = f"/sdcard/{name}"
             local = os.path.join(tree_dir, name)
 
-            self._log(f"  [{i}/{total}] Kopíruji: {name}")
+            self._log(t("ext.sdcard_copying").format(i=i, total=total, name=name))
             ok, err_msg = self.adb.pull_err(remote, local, timeout=None)
             if ok:
                 self._log(f"    ✓ {name}")
@@ -543,7 +561,7 @@ class Extractor:
                 # adb pull may pull part of a folder even on error (e.g. Android/data
                 # with restricted access) – so this is NOT treated as a reason to skip.
                 errors.append({"path": remote, "error": err_msg})
-                self._log(f"    ⚠ {name} – částečně/nedostupné: {err_msg}")
+                self._log(t("ext.sdcard_partial").format(name=name, err=err_msg))
             manifest_entries.append({
                 "remote_path": remote,
                 "local_path":  local,
@@ -555,8 +573,7 @@ class Extractor:
         pulled_folders = sum(1 for _, dirs, _ in os.walk(tree_dir) for _ in dirs)
 
         if errors:
-            self._log(f"  ⚠ {len(errors)} položek se nepodařilo stáhnout kompletně "
-                      f"(obvykle Android/data a Android/obb kvůli omezením systému).")
+            self._log(t("ext.sdcard_failed").format(n=len(errors)))
 
         manifest = {
             "source":          "/sdcard",
@@ -779,7 +796,7 @@ class Extractor:
             entry.update(_read_exif(fpath))
             results_img.append(entry)
 
-        for fpath in other_files[:500]:   # limit for non-images
+        for fpath in other_files:
             if self._stopped():
                 break
             ext = os.path.splitext(fpath)[1].lower()
@@ -964,7 +981,7 @@ class Extractor:
                     LEFT JOIN chat c ON m.chat_row_id = c._id
                     LEFT JOIN jid  j ON c.jid_row_id  = j._id
                     WHERE m.text_data IS NOT NULL
-                    ORDER BY m.timestamp DESC LIMIT 5000
+                    ORDER BY m.timestamp DESC
                 """)
                 rows = cur.fetchall()
             except Exception:
@@ -974,7 +991,7 @@ class Extractor:
                            data AS body, key_remote_jid AS jid
                     FROM messages
                     WHERE data IS NOT NULL
-                    ORDER BY timestamp DESC LIMIT 5000
+                    ORDER BY timestamp DESC
                 """)
                 rows = cur.fetchall()
             for row in rows:
@@ -1020,7 +1037,7 @@ class Extractor:
                 SELECT date, body, send_type
                 FROM messages
                 WHERE body IS NOT NULL AND body <> ''
-                ORDER BY date DESC LIMIT 5000
+                ORDER BY date DESC
             """)
             for row in cur.fetchall():
                 data.append({
@@ -1115,7 +1132,7 @@ class Extractor:
                         if len(text) >= 6:
                             found.append({
                                 "offset": m.start(),
-                                "text": text[:300],
+                                "text": text,
                             })
                     except Exception:
                         pass
@@ -1128,7 +1145,7 @@ class Extractor:
                 if item["text"] not in seen:
                     seen.add(item["text"])
                     unique.append(item)
-            return unique[:500]  # limit
+            return unique
 
         # ── 2a. SMS — mmssms.db ───────────────────────────────────────────────
         sms_db = os.path.join(deleted_dir, "mmssms.db")
@@ -1289,7 +1306,7 @@ class Extractor:
             ls_out = self.adb.shell(f"ls '{trash_path}' 2>/dev/null")
             if not ls_out or "No such file" in ls_out or "not found" in ls_out:
                 continue
-            results["methods_used"].append(f"Koš: {trash_path}")
+            results["methods_used"].append(t("ext.trash").format(path=trash_path))
             os.makedirs(trash_dir, exist_ok=True)
             for fname in [f.strip() for f in ls_out.split("\n") if f.strip()]:
                 if self._stopped():
@@ -1414,9 +1431,7 @@ class Extractor:
                 db_results[db_name] = {"tables": tables, "rows": {}}
                 for table in tables:
                     try:
-                        cur.execute(f"SELECT * FROM [{table}] LIMIT 500")
-                        rows = [dict(row) for row in cur.fetchall()]
-                        db_results[db_name]["rows"][table] = rows
+                        _preview_table(cur, table, db_results[db_name])
                     except Exception:
                         pass
                 conn.close()
@@ -1429,7 +1444,7 @@ class Extractor:
             "total_files":       len(extracted_files),
             "db_files":          len(db_files),
             "databases":         db_results,
-            "file_list":         extracted_files[:1000],
+            "file_list":         extracted_files,
         }
 
         path = os.path.join(self.output_dir, "adb_backup_summary.json")
@@ -1561,8 +1576,7 @@ class Extractor:
                 db_results[db_name] = {"tables": tables, "rows": {}}
                 for table in tables:
                     try:
-                        cur.execute(f"SELECT * FROM [{table}] LIMIT 500")
-                        db_results[db_name]["rows"][table] = [dict(row) for row in cur.fetchall()]
+                        _preview_table(cur, table, db_results[db_name])
                     except Exception:
                         pass
                 conn.close()
@@ -1575,7 +1589,7 @@ class Extractor:
             "total_files":   len(extracted_files),
             "db_files":      len(db_files),
             "databases":     db_results,
-            "file_list":     extracted_files[:2000],
+            "file_list":     extracted_files,
         }
 
         path = os.path.join(self.output_dir, "root_backup_summary.json")
