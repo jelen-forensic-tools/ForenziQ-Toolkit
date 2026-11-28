@@ -41,7 +41,10 @@
 - **Porovnání záloh** – nové / odstraněné / změněné záznamy mezi dvěma extrakcemi
 
 **Reporty a integrita**
-- HTML, **PDF** (titulní strana s údaji o případu a logy, klikací obsah, záložky) a Excel
+- HTML, **PDF** (titulní strana s údaji o případu a logy, klikací obsah, záložky) a **Excel**
+  (každá tabulka na vlastním listu s filtry, skutečná data, všechna pole) – všude stejné čitelné sloupce
+- **Integrita a protokol** v každém reportu: protokol importu, SHA-256 zdrojové zálohy (spočtený
+  před importem) i všech datových souborů
 - **Manifest důkazů** (MD5 + SHA-256 každého souboru) a ověření integrity
 - Rozhraní v **angličtině** a **češtině**
 

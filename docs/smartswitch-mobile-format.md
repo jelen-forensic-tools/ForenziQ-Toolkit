@@ -117,9 +117,17 @@ import writes `backup_inventory.json` with the real counters of the backup.
 | `smartswitch_decrypted/` | readable mirror of the backup |
 | `csv/`, `ForenziQ_export.xlsx`, `html/` | optional copies of the tables |
 | `android_fs/` | optional: files laid out like on the phone |
+| `source_manifest.json` | SHA-256 of every source backup file, computed before the import (on by default) |
+| `import_summary.json`, `import_log.txt` | import protocol: tool version, system, source, start / end, options, per-module results; the full log with times |
 
 After the import the output opens like an extraction: Results (one table per output
 file, including the inventory), the HTML report (PDF / Excel on request), the Timeline
 (messages, calls, photos / videos, files, notes, clipboard, app usage, Bluetooth,
 charging, headsets, places, setting changes, visited pages, searches), the Map (photo
 GPS) and Search.
+
+Every report (PDF, HTML, Excel) has an *Integrity and acquisition log* section: the import
+protocol, the aggregate SHA-256 of the source (SHA-256 of the per-file SHA-256 values in
+path order, as in `evidence_manifest.json`), the evidence manifest summary if one was
+generated, and the SHA-256 of each data file the report was built from. The Excel report
+starts every sheet with the report's readable columns and keeps all other fields after them.

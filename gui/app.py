@@ -1087,7 +1087,8 @@ class ForenziQApp(ctk.CTk):
 
         def _build():
             from core.report import generate_excel_report
-            return generate_excel_report(results, info, out)
+            return generate_excel_report(results, info, out,
+                                         case_meta=getattr(self, "_case_meta", None))
 
         self._run_report_job("Excel", _build,
                              lambda path: os.startfile(path) if os.path.exists(path) else None,

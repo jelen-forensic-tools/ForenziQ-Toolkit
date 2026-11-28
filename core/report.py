@@ -506,11 +506,70 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
     story.append(sum_tbl)
 
     # ══════════════════════════════════════════════════════════════════════════
-    # SECTION: Extracted data (parent) + individual modules (children)
+    # SECTION: Integrity and acquisition log
     # ══════════════════════════════════════════════════════════════════════════
+    from .report_integrity import integrity as _integrity
+    integ = _integrity(results, output_dir)
+    s_hash = _st("hs", font="Courier", size=7, color=C_TEXT, after=0, leading=9)
     s_tcell = _st("tc", size=7.5, color=C_TEXT, after=0, leading=9.6)
     s_thdr = _st("th", font=FB, size=7.5, color=C_WHITE, after=0, leading=9.6)
 
+    def _kv_table(rows, mono_last=False):
+        body = []
+        for lbl, val in rows:
+            mono = mono_last and len(str(val)) == 64 and " " not in str(val)
+            body.append([Paragraph(_clean(lbl), s_hdr),
+                         Paragraph(_clean(val), s_hash if mono else s_cell)])
+        tb = Table(body, colWidths=[5 * cm, CONTENT_W - 5 * cm], hAlign="LEFT")
+        tb.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (0, -1), C_BLUE_L),
+            ("ROWBACKGROUNDS", (1, 0), (1, -1), [C_ROW_W, C_ROW_ALT]),
+            ("GRID", (0, 0), (-1, -1), 0.4, C_BORDER), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ]))
+        return tb
+
+    if any(integ.values()):
+        story.append(PageBreak())
+        story.append(Paragraph(t("rpt.sec_integrity"), s_sec0))
+        if integ["acquisition"]:
+            story.append(Paragraph(t("rpt.acq_title"), s_sec1))
+            story.append(_kv_table(integ["acquisition"], True))
+            story.append(Spacer(1, 10))
+        if integ["evidence"]:
+            story.append(Paragraph(t("rpt.ev_title"), s_sec1))
+            story.append(_kv_table(integ["evidence"], True))
+            story.append(Spacer(1, 10))
+        if integ["files"]:
+            story.append(Paragraph(t("rpt.files_title"), s_sec1))
+            frows = [[Paragraph(_clean(t("rpt.col_data")), s_thdr),
+                      Paragraph(_clean(t("rpt.col_file")), s_thdr),
+                      Paragraph(_clean(t("rpt.col_size")), s_thdr),
+                      Paragraph("SHA-256", s_thdr)]]
+            for f in integ["files"]:
+                frows.append([Paragraph(_clean(f["label"]), s_tcell),
+                              Paragraph(_clean(f["file"]), s_tcell),
+                              Paragraph(_clean(f["size"]), s_tcell),
+                              Paragraph(f["sha256"], s_hash)])
+            ftbl = Table(frows, colWidths=[3.6 * cm, 4.2 * cm, 1.8 * cm,
+                                           CONTENT_W - 9.6 * cm],
+                         repeatRows=1, hAlign="LEFT")
+            ftbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), C_NAVY),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [C_ROW_W, C_ROW_ALT]),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.3, C_BORDER),
+                ("BOX", (0, 0), (-1, -1), 0.4, C_BORDER), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ]))
+            story.append(ftbl)
+        story.append(Spacer(1, 6))
+        story.append(Paragraph(_clean(t("rpt.integrity_note")), s_body))
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # SECTION: Extracted data (parent) + individual modules (children)
+    # ══════════════════════════════════════════════════════════════════════════
     def _data_table(r, data_list, max_rows):
         """Readable table: chosen columns, widths by content, always page-wide."""
         if not data_list:
@@ -654,157 +713,277 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
         except OSError:
             pass
     return pdf_path
-def generate_excel_report(results: list, device_info: dict, output_dir: str) -> str:
-    """Generate an Excel workbook (.xlsx) from the extraction results."""
+
+
+def generate_excel_report(results: list, device_info: dict, output_dir: str,
+                          case_meta: dict | None = None) -> str:
+    """Excel workbook (.xlsx): device and case sheet, summary with links, integrity
+    sheet (import protocol, checksums) and one sheet per data table in report order.
+    Every data sheet starts with the readable columns of the PDF / HTML report and then
+    keeps every other field, so nothing of the JSON output is lost; dates are real
+    Excel dates and each sheet is an Excel table (filter, sort, banded rows)."""
     from openpyxl import Workbook
-    from openpyxl.styles import (
-        PatternFill, Font, Alignment, Border, Side, GradientFill
-    )
+    from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
     from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.table import Table as XlTable, TableStyleInfo
+    from . import report_columns as rc
+    from .report_integrity import integrity as _integrity
+    from .version import full_version
 
-    FILL_HEADER  = PatternFill("solid", fgColor="16213E")
-    FILL_TITLE   = PatternFill("solid", fgColor="0D1117")
-    FILL_ROW_ALT = PatternFill("solid", fgColor="F0F4FF")
-    FILL_GREEN   = PatternFill("solid", fgColor="C8F0CC")
-    FILL_RED     = PatternFill("solid", fgColor="F9D0CF")
-
-    FONT_TITLE  = Font(name="Calibri", size=14, bold=True, color="00D4FF")
-    FONT_HEADER = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-    FONT_NORMAL = Font(name="Calibri", size=10)
-    FONT_MUTED  = Font(name="Calibri", size=9, color="888888")
-    FONT_OK     = Font(name="Calibri", size=10, bold=True, color="2E7D32")
-    FONT_ERR    = Font(name="Calibri", size=10, bold=True, color="C62828")
-
-    ALIGN_CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    ALIGN_LEFT   = Alignment(horizontal="left",   vertical="center", wrap_text=True)
-
-    thin = Side(border_style="thin", color="CCCCCC")
+    NAVY, BLUE, LABEL, MUTED = "0D2149", "2A6FC4", "E9EEFA", "5A6B82"
+    GROUP_TAB = {"device": "0D2149", "comm": "1F5FB0", "internet": "00A3CC",
+                 "apps": "6A4FB3", "media": "1B7A3D", "activity": "C77700",
+                 "backup": "5A6B82", "other": "8A94A6"}
+    F_TITLE = Font(name="Calibri", size=16, bold=True, color=NAVY)
+    F_SUB = Font(name="Calibri", size=10, color=MUTED)
+    F_HEAD = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    F_LBL = Font(name="Calibri", size=10, bold=True, color=NAVY)
+    F_LINK = Font(name="Calibri", size=10, color="1F5FB0", underline="single")
+    F_OK = Font(name="Calibri", size=10, bold=True, color="1B7A3D")
+    F_ERR = Font(name="Calibri", size=10, bold=True, color="B3261E")
+    F_MONO = Font(name="Consolas", size=9)
+    FILL_HEAD = PatternFill("solid", fgColor=NAVY)
+    FILL_SEC = PatternFill("solid", fgColor=BLUE)
+    FILL_LBL = PatternFill("solid", fgColor=LABEL)
+    TOP = Alignment(vertical="top", wrap_text=True)
+    thin = Side(border_style="thin", color="CDD8EA")
     BORDER = Border(left=thin, right=thin, top=thin, bottom=thin)
+    DATE_FMT = "yyyy-mm-dd hh:mm:ss"
+    _bad = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F￾￿]")
+    _dt_re = re.compile(r"^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$")
 
-    def _sanitize(v) -> str:
-        """Remove characters that are illegal in XML 1.0 (openpyxl/xlsx requires clean text)."""
-        import re
-        s = str(v) if v is not None else ""
-        # Characters illegal in XML 1.0: U+0000–U+0008, U+000B, U+000C, U+000E–U+001F, U+FFFE, U+FFFF
-        return re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]", "", s)
+    def clean(v):
+        """Value safe for xlsx: no illegal XML characters, at most 32 767 characters."""
+        if v is None or isinstance(v, (bool, int, float, datetime.datetime)):
+            return v
+        s = _bad.sub("", str(v))
+        return s if len(s) <= 32000 else s[:31999] + "…"
 
-    def _auto_width(ws, min_w=10, max_w=50):
-        for col in ws.columns:
-            length = max(
-                len(str(cell.value or "")) for cell in col
-            )
-            ws.column_dimensions[get_column_letter(col[0].column)].width = max(min_w, min(length + 2, max_w))
+    def put(ws, row, col, value, font=None, fill=None, align=None, border=None, fmt=None):
+        c = ws.cell(row=row, column=col, value=clean(value))
+        if isinstance(c.value, str) and c.value.startswith("="):
+            c.data_type = "s"               # text from the phone, never a formula
+        if font: c.font = font
+        if fill: c.fill = fill
+        if align: c.alignment = align
+        if border: c.border = border
+        if fmt: c.number_format = fmt
+        return c
 
-    def _header_row(ws, headers: list, row: int = 1):
-        for ci, h in enumerate(headers, start=1):
-            c = ws.cell(row=row, column=ci, value=h)
-            c.fill   = FILL_HEADER
-            c.font   = FONT_HEADER
-            c.alignment = ALIGN_CENTER
-            c.border = BORDER
+    def title(ws, text, sub=""):
+        put(ws, 1, 1, text, F_TITLE)
+        ws.row_dimensions[1].height = 24
+        if sub:
+            put(ws, 2, 1, sub, F_SUB)
 
-    def _data_row(ws, values: list, row: int, alt: bool = False):
-        for ci, v in enumerate(values, start=1):
-            c = ws.cell(row=row, column=ci, value=_sanitize(v))
-            c.font      = FONT_NORMAL
-            c.alignment = ALIGN_LEFT
-            c.border    = BORDER
-            if alt:
-                c.fill = FILL_ROW_ALT
+    def section(ws, row, text, width):
+        for col in range(1, width + 1):
+            put(ws, row, col, text if col == 1 else None, F_HEAD, FILL_SEC)
+        return row + 1
 
+    def kv(ws, row, rows, mono=False):
+        for lbl, val in rows:
+            put(ws, row, 1, lbl, F_LBL, FILL_LBL, TOP, BORDER)
+            is_hash = mono and isinstance(val, str) and len(val) == 64 and " " not in val
+            put(ws, row, 2, val, F_MONO if is_hash else None, None, TOP, BORDER)
+            row += 1
+        return row + 1
+
+    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    ci = _case_info(case_meta)
     wb = Workbook()
+    used_names: set = set()
 
-    # ── Sheet 1: Device information ──────────────────────────────────────────
-    ws_dev = wb.active
-    ws_dev.title = t("rpt.device_sheet")
-    ws_dev.merge_cells("A1:B1")
-    c = ws_dev["A1"]
-    c.value     = t("rpt.device_info")
-    c.font      = FONT_TITLE
-    c.fill      = FILL_TITLE
-    c.alignment = ALIGN_CENTER
-    ws_dev.row_dimensions[1].height = 28
-
-    for ri, (k, v) in enumerate(device_info.items(), start=2):
-        label = ws_dev.cell(row=ri, column=1, value=_dev_label(k))
-        label.font = Font(name="Calibri", size=10, bold=True, color="16213E")
-        label.fill = PatternFill("solid", fgColor="E8F4FD")
-        label.border = BORDER
-        label.alignment = ALIGN_LEFT
-
-        value = ws_dev.cell(row=ri, column=2, value=_sanitize(v))
-        value.font      = FONT_NORMAL
-        value.border    = BORDER
-        value.alignment = ALIGN_LEFT
-
-    ws_dev.column_dimensions["A"].width = 28
-    ws_dev.column_dimensions["B"].width = 45
-
-    # ── Sheet 2: Summary ────────────────────────────────────────────────────────
-    ws_sum = wb.create_sheet(t("rpt.summary")[:31])
-    ws_sum.merge_cells("A1:D1")
-    c = ws_sum["A1"]
-    c.value     = f"{t('rpt.summary')} — {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
-    c.font      = FONT_TITLE
-    c.fill      = FILL_TITLE
-    c.alignment = ALIGN_CENTER
-    ws_sum.row_dimensions[1].height = 28
-
-    _header_row(ws_sum, [t("rpt.col_module"), t("rpt.col_status"), t("rpt.col_count"), t("rpt.col_file")], row=2)
-    ws_sum.row_dimensions[2].height = 20
-
-    for ri, r in enumerate(results, start=3):
-        alt = ri % 2 == 0
-        _data_row(ws_sum, [
-            r.label,
-            "OK" if r.success else t("rpt.status_err"),
-            r.count if r.success else 0,
-            os.path.basename(r.file_path) if r.file_path else ""
-        ], ri, alt)
-        # Colour the status
-        stav_cell = ws_sum.cell(row=ri, column=2)
-        if r.success:
-            stav_cell.font = FONT_OK
-            stav_cell.fill = FILL_GREEN
-        else:
-            stav_cell.font = FONT_ERR
-            stav_cell.fill = FILL_RED
-            ws_sum.cell(row=ri, column=3).value = _sanitize(r.error)
-
-    _auto_width(ws_sum)
-
-    # ── One sheet per module ──────────────────────────────────────────────────
-    for r in results:
-        if not r.success or not r.data:
-            continue
-
-        # Excel: max. 31 characters, no []:*?/\ and names must be unique
-        base = re.sub(r"[\[\]:*?/\\]", "-", r.label).strip("' ")[:31] or r.module[:31]
-        sheet_name, n = base, 2
-        while sheet_name in wb.sheetnames:
+    def sheet_name(label: str) -> str:
+        # Excel: at most 31 characters, none of []:*?/\ and unique (case-insensitive)
+        base = re.sub(r"[\[\]:*?/\\]", "-", str(label)).strip("' ")[:31] or "Data"
+        name, n = base, 2
+        while name.lower() in used_names:
             suffix = f" ({n})"
-            sheet_name = base[:31 - len(suffix)] + suffix
+            name = base[:31 - len(suffix)] + suffix
             n += 1
-        ws = wb.create_sheet(sheet_name)
+        used_names.add(name.lower())
+        return name
 
-        if isinstance(r.data, list) and r.data:
-            keys = list(r.data[0].keys())
-            _header_row(ws, [field_label(k) for k in keys], row=1)
+    # ── Device and case ───────────────────────────────────────────────────────
+    ws_dev = wb.active
+    ws_dev.title = sheet_name(t("rpt.device_sheet"))
+    ws_dev.sheet_properties.tabColor = NAVY
+    title(ws_dev, t("rpt.title"), f"ForenziQ Toolkit v{full_version()}  ·  "
+          + t("rpt.generated").format(ts=timestamp))
+    row = 4
+    case_rows = [(t("ev.f_case"), ci["case_no"]), (t("ev.f_evidence_id"), ci["evidence"]),
+                 (t("ev.f_examiner"), ci["examiner"]), (t("ev.f_org"), ci["org"]),
+                 (t("ev.f_note"), ci["note"])]
+    case_rows = [(k, v) for k, v in case_rows if v]
+    if case_rows:
+        row = section(ws_dev, row, t("rpt.case_details"), 2)
+        row = kv(ws_dev, row, case_rows)
+    row = section(ws_dev, row, t("rpt.device_info"), 2)
+    dev = rc.device_rows(device_info)
+    known = {k for k, _ in rc.DEVICE_FIELDS}
+    # the other details of the extraction too (the sheet keeps everything)
+    dev += [(_dev_label(k), v) for k, v in (device_info or {}).items()
+            if k not in known and v not in (None, "", "N/A", [], {})
+            and not isinstance(v, (dict, list))]
+    row = kv(ws_dev, row, dev or [("Model", "N/A")])
+    ws_dev.column_dimensions["A"].width = 30
+    ws_dev.column_dimensions["B"].width = 80
+
+    # ── Summary (filled in after the data sheets get their names) ────────────
+    ws_sum = wb.create_sheet(sheet_name(t("rpt.summary")))
+    ws_sum.sheet_properties.tabColor = BLUE
+
+    # ── Integrity and acquisition log ─────────────────────────────────────────
+    integ = _integrity(results, output_dir)
+    if any(integ.values()):
+        ws_int = wb.create_sheet(sheet_name(t("rpt.integrity_sheet")))
+        ws_int.sheet_properties.tabColor = "5A6B82"
+        title(ws_int, t("rpt.sec_integrity"))
+        row = 3
+        if integ["acquisition"]:
+            row = section(ws_int, row, t("rpt.acq_title"), 4)
+            row = kv(ws_int, row, integ["acquisition"], mono=True)
+        if integ["evidence"]:
+            row = section(ws_int, row, t("rpt.ev_title"), 4)
+            row = kv(ws_int, row, integ["evidence"], mono=True)
+        if integ["files"]:
+            row = section(ws_int, row, t("rpt.files_title"), 4)
+            for col, h in enumerate((t("rpt.col_data"), t("rpt.col_file"),
+                                     t("rpt.col_size"), "SHA-256"), 1):
+                put(ws_int, row, col, h, F_LBL, FILL_LBL, None, BORDER)
+            row += 1
+            for f in integ["files"]:
+                put(ws_int, row, 1, f["label"], None, None, TOP, BORDER)
+                put(ws_int, row, 2, f["file"], None, None, TOP, BORDER)
+                put(ws_int, row, 3, f["size"], None, None, TOP, BORDER)
+                put(ws_int, row, 4, f["sha256"], F_MONO, None, TOP, BORDER)
+                row += 1
+            row += 1
+        put(ws_int, row, 1, t("rpt.integrity_note"), F_SUB)
+        for col, w in zip("ABCD", (30, 40, 12, 70)):
+            ws_int.column_dimensions[col].width = w
+
+    # ── One sheet per data table, in report order ─────────────────────────────
+    def to_date(s):
+        if isinstance(s, str) and _dt_re.match(s):
+            for f in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+                try:
+                    return datetime.datetime.strptime(s, f)
+                except ValueError:
+                    pass
+        return None
+
+    sheet_of: dict = {}
+    n_table = 0
+    for group_label, members in rc.grouped([r for r in results if r.success and r.data]):
+        for r in members:
+            group = rc.spec_of(r)[0]
+            ws = wb.create_sheet(sheet_name(r.label))
+            ws.sheet_properties.tabColor = GROUP_TAB.get(group, "8A94A6")
+            sheet_of[id(r)] = ws.title
+            data = r.data
+            if isinstance(data, dict):
+                put(ws, 1, 1, t("rpt.col_key"), F_HEAD, FILL_HEAD)
+                put(ws, 1, 2, t("rpt.col_value"), F_HEAD, FILL_HEAD)
+                for i, (k, v) in enumerate(data.items(), 2):
+                    put(ws, i, 1, field_label(k), F_LBL, FILL_LBL, TOP)
+                    put(ws, i, 2, rc.fmt(k, v, 32000), None, None, TOP)
+                ws.column_dimensions["A"].width = 32
+                ws.column_dimensions["B"].width = 90
+                ws.freeze_panes = "A2"
+                continue
+            if not isinstance(data, list) or not data:
+                continue
+            if not isinstance(data[0], dict):
+                data = [{"value": v} for v in data]
+            # readable report columns first, then every other field
+            main = [(f, lbl) for f, lbl, _w in rc.columns(r, data)]
+            shown = {x for f, _l in main for x in f.split("|")}
+            keys: list[str] = []
+            for rec in data[:2000]:
+                if isinstance(rec, dict):
+                    for k in rec:
+                        if k not in keys:
+                            keys.append(k)
+            # (a raw time is left out when its readable *_string / *_text twin is there)
+            extra = [(k, "ID" if k in ("_id", "id") else field_label(k)) for k in keys
+                     if k not in shown and "blob" not in k.lower()
+                     and f"{k}_string" not in keys and f"{k}_text" not in keys
+                     and any(isinstance(rec, dict) and rec.get(k) not in (None, "", [], {})
+                             for rec in data[:2000])]
+            cols = main + extra
+            if not cols:
+                continue
+            headers, seen_h = [], set()
+            for _f, lbl in cols:                 # an Excel table needs unique headers
+                h, n = str(lbl) or "-", 2
+                while h.lower() in seen_h:
+                    h, n = f"{lbl} ({n})", n + 1
+                seen_h.add(h.lower())
+                headers.append(clean(h))
+            for col, h in enumerate(headers, 1):
+                put(ws, 1, col, h, F_HEAD, FILL_HEAD if col <= len(main) else FILL_SEC)
+            widths = [len(h) + 4 for h in headers]
+            is_dt = [rc.is_time(f) for f, _l in cols]
+            for ri, rec in enumerate(data, 2):
+                if not isinstance(rec, dict):
+                    continue
+                for ci_, (f, _l) in enumerate(cols):
+                    if ci_ < len(main):
+                        v = rc.cell(rec, f)
+                    else:
+                        raw = rec.get(f)
+                        v = raw if (isinstance(raw, (int, float)) and not isinstance(raw, bool)
+                                    and not rc.is_time(f) and not re.search(
+                                        r"(time|date|size|bytes)", f, re.I)) \
+                            else rc.fmt(f, raw, 32000)
+                    if v in ("", None):
+                        continue
+                    d = to_date(v) if is_dt[ci_] or (isinstance(v, str) and len(v) in (10, 16, 19)) else None
+                    if d is not None:
+                        put(ws, ri, ci_ + 1, d, fmt=DATE_FMT)
+                        widths[ci_] = max(widths[ci_], 19)
+                    else:
+                        put(ws, ri, ci_ + 1, v)
+                        if ri < 300:
+                            widths[ci_] = max(widths[ci_], min(len(str(v)) + 2, 60))
+            for ci_, w in enumerate(widths, 1):
+                ws.column_dimensions[get_column_letter(ci_)].width = max(8, min(w, 60))
+            last = len(data) + 1
+            n_table += 1
+            tab = XlTable(displayName=f"T{n_table}",
+                          ref=f"A1:{get_column_letter(len(cols))}{max(last, 2)}")
+            tab.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
+            ws.add_table(tab)
+            ws.freeze_panes = "B2" if len(cols) > 3 else "A2"
             ws.row_dimensions[1].height = 20
 
-            for ri, row in enumerate(r.data, start=2):
-                alt = ri % 2 == 0
-                _data_row(ws, [row.get(k, "") for k in keys], ri, alt)
-
-            ws.auto_filter.ref = f"A1:{get_column_letter(len(keys))}1"
-            ws.freeze_panes = "A2"
-            _auto_width(ws)
-
-        elif isinstance(r.data, dict):
-            _header_row(ws, [t("rpt.col_key"), t("rpt.col_value")], row=1)
-            for ri, (k, v) in enumerate(r.data.items(), start=2):
-                _data_row(ws, [field_label(k), v], ri, ri % 2 == 0)
-            _auto_width(ws)
+    # ── Summary content ───────────────────────────────────────────────────────
+    title(ws_sum, t("rpt.summary"), timestamp)
+    heads = (t("rpt.col_group"), t("rpt.col_module"), t("rpt.col_status"),
+             t("rpt.col_records"), t("rpt.col_file"), t("rpt.col_note"))
+    for col, h in enumerate(heads, 1):
+        put(ws_sum, 4, col, h, F_HEAD, FILL_HEAD, None, BORDER)
+    row = 5
+    for group_label, members in rc.grouped(results):
+        for r in members:
+            put(ws_sum, row, 1, group_label, None, None, TOP, BORDER)
+            c = put(ws_sum, row, 2, r.label, None, None, TOP, BORDER)
+            if id(r) in sheet_of:
+                c.hyperlink = f"#'{sheet_of[id(r)]}'!A1"
+                c.font = F_LINK
+            put(ws_sum, row, 3, "OK" if r.success else t("rpt.status_err"),
+                F_OK if r.success else F_ERR, None, TOP, BORDER)
+            put(ws_sum, row, 4, r.count if r.success else None, None, None, TOP, BORDER)
+            put(ws_sum, row, 5, os.path.basename(r.file_path) if getattr(r, "file_path", "")
+                else "", None, None, TOP, BORDER)
+            put(ws_sum, row, 6, "" if r.success else r.error, None, None, TOP, BORDER)
+            row += 1
+    for col, w in zip("ABCDEF", (24, 38, 10, 12, 34, 50)):
+        ws_sum.column_dimensions[col].width = w
+    ws_sum.freeze_panes = "A5"
+    ws_sum.auto_filter.ref = f"A4:F{max(row - 1, 5)}"
 
     xlsx_path = os.path.join(output_dir, "report.xlsx")
     wb.save(xlsx_path)
@@ -950,6 +1129,37 @@ def generate_report(results: list, device_info: dict, output_dir: str,
         f'<th>{esc(t("rpt.col_records"))}</th><th>{esc(t("rpt.col_note"))}</th>'
         f'</tr></thead><tbody>{sum_rows}</tbody></table></section>')
 
+    # ── Integrity and acquisition log ─────────────────────────────────────────
+    from .report_integrity import integrity as _integrity
+    integ = _integrity(results, output_dir)
+
+    def kv_rows(rows):
+        out = ""
+        for lbl, val in rows:
+            mono = len(str(val)) == 64 and " " not in str(val)
+            out += (f"<tr><th>{esc(lbl)}</th>"
+                    f"<td{' class=mono' if mono else ''}>{esc(val)}</td></tr>")
+        return f'<table class="kv">{out}</table>'
+
+    integrity_sec = ""
+    if any(integ.values()):
+        parts = [f'<section id="sec-integrity" class="pb"><h2>{esc(t("rpt.sec_integrity"))}</h2>']
+        if integ["acquisition"]:
+            parts.append(f'<h3>{esc(t("rpt.acq_title"))}</h3>' + kv_rows(integ["acquisition"]))
+        if integ["evidence"]:
+            parts.append(f'<h3>{esc(t("rpt.ev_title"))}</h3>' + kv_rows(integ["evidence"]))
+        if integ["files"]:
+            trs = "".join(f'<tr><td>{esc(f["label"])}</td><td>{esc(f["file"])}</td>'
+                          f'<td class="num">{esc(f["size"])}</td>'
+                          f'<td class="mono">{esc(f["sha256"])}</td></tr>'
+                          for f in integ["files"])
+            parts.append(f'<h3>{esc(t("rpt.files_title"))}</h3><table class="grid"><thead><tr>'
+                         f'<th>{esc(t("rpt.col_data"))}</th><th>{esc(t("rpt.col_file"))}</th>'
+                         f'<th>{esc(t("rpt.col_size"))}</th><th>SHA-256</th></tr></thead>'
+                         f'<tbody>{trs}</tbody></table>')
+        parts.append(f'<p class="muted">{esc(t("rpt.integrity_note"))}</p></section>')
+        integrity_sec = "".join(parts)
+
     # ── Extracted data (tables as JSON for the JS engine, KV and galleries as HTML) ──
     shown_photos: set = set()
     js_tables = {}
@@ -1025,6 +1235,8 @@ def generate_report(results: list, device_info: dict, output_dir: str,
     toc = (f'<nav class="toc pb"><h2>{esc(t("rpt.toc"))}</h2><ol>'
            f'<li><a href="#sec-device">{esc(t("rpt.device_info"))}</a></li>'
            f'<li><a href="#sec-summary">{esc(t("rpt.summary"))}</a></li>')
+    if integrity_sec:
+        toc += f'<li><a href="#sec-integrity">{esc(t("rpt.sec_integrity"))}</a></li>'
     toc += "".join(toc_mods)
     toc += "</ol></nav>"
 
@@ -1073,6 +1285,7 @@ table.kv tr:nth-child(even) td,table.dev tr:nth-child(odd) td{background:#eef3fb
 table.grid thead th{background:#2a6fc4;color:#fff;text-align:left;white-space:nowrap}
 table.grid tbody tr:nth-child(even) td{background:#eef3fb}
 table.grid td.num{text-align:right}
+td.mono{font-family:Consolas,'Courier New',monospace;font-size:11px;word-break:break-all}
 .ok{color:#1b7a3d;font-weight:700}.err{color:#b3261e;font-weight:700}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:18px;border:1px solid #cdd8ea}
 .stat{text-align:center;padding:14px 6px;border-right:1px solid #cdd8ea;background:#e9eefa}
@@ -1167,7 +1380,7 @@ window.addEventListener('afterprint',()=>{for(const i in st){st[i].all=false;ren
         f'<span>ForenziQ Toolkit v{esc(__version__)}</span>'
         f'<button onclick="window.print()">🖨 {esc(t("rpt.print"))}</button></div>\n'
         '<div class="page">\n'
-        + "".join(cover) + toc + device_sec + summary_sec + data_sec
+        + "".join(cover) + toc + device_sec + summary_sec + integrity_sec + data_sec
         + f'<footer><span>{esc(footer_left)}</span><span>{esc(header_text)}</span></footer>\n'
         f'</div>\n<script>{js}</script>\n</body>\n</html>\n'
     )

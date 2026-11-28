@@ -41,7 +41,10 @@
 - **Backup comparison** – new / removed / changed records between two extractions
 
 **Reporting & integrity**
-- HTML, **PDF** (cover page with case details and logos, clickable table of contents, bookmarks) and Excel
+- HTML, **PDF** (cover page with case details and logos, clickable table of contents, bookmarks) and
+  **Excel** (one filterable sheet per table, real dates, all fields) – all with the same readable columns
+- **Integrity and acquisition log** in every report: import protocol, SHA-256 of the source backup
+  (computed before the import) and of every data file
 - **Evidence manifest** (MD5 + SHA-256 of every file) and integrity verification
 - User interface in **English** and **Czech**
 

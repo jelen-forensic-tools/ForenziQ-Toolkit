@@ -396,13 +396,23 @@ def _safe_query(conn: sqlite3.Connection, sql: str, params=()) -> list:
         return []
 
 
+def _human_bytes(n: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:,.0f} {unit}" if unit == "B" else f"{n:,.1f} {unit}"
+        n /= 1024
+    return f"{n:,.1f} TB"
+
+
 # ── Main class ────────────────────────────────────────────────────────────────
 
 class BackupImporter:
     def __init__(self, backup_path: str, output_dir: str, fmt: str = "auto",
                  password: str = "", export_formats=(), android_structure: bool = False,
-                 allow_no_password: bool = False):
+                 allow_no_password: bool = False, hash_source: bool = True):
         self.backup_path = Path(backup_path)
+        # SHA-256 of every source file before anything is read (source_manifest.json)
+        self.hash_source = bool(hash_source)
         self.output_dir = Path(output_dir)
         # extra copies of the JSON tables (csv / xlsx / html), see core.export_formats
         self.export_formats = tuple(export_formats or ())
@@ -811,6 +821,73 @@ class BackupImporter:
         except Exception as e:
             log(t("bkp.log_ab_err").format(e=e))
             return False
+
+    def _hash_source(self, log: Callable) -> Optional[dict]:
+        """SHA-256 of every file of the source backup, written to source_manifest.json
+        (the backup can later be shown to be the one that was imported). The output
+        folder and TEMP work folders inside the source are left out. None if stopped."""
+        import hashlib
+        src = self.backup_path
+        out_dir = os.path.normcase(os.path.abspath(self.output_dir))
+        files: list[tuple[str, Path]] = []
+        if src.is_file():
+            files.append((src.name, src))
+        else:
+            for dirpath, dirs, names in os.walk(src):
+                dirs[:] = sorted(d for d in dirs
+                                 if d != "TEMP" and os.path.normcase(os.path.abspath(
+                                     os.path.join(dirpath, d))) != out_dir)
+                for n in names:
+                    full = Path(dirpath) / n
+                    files.append((full.relative_to(src).as_posix(), full))
+        files.sort(key=lambda x: x[0])
+        sizes = {}
+        for rel, full in files:
+            try:
+                sizes[rel] = full.stat().st_size
+            except OSError:
+                sizes[rel] = 0
+        total = sum(sizes.values())
+        log(t("bkp.log_hash_start").format(n=len(files), size=_human_bytes(total)))
+        entries, combined, done_b, next_pct = [], hashlib.sha256(), 0, 10
+        for rel, full in files:
+            h = hashlib.sha256()
+            try:
+                with open(full, "rb") as f:
+                    while True:
+                        if self._stopped():
+                            return None
+                        block = f.read(1 << 22)
+                        if not block:
+                            break
+                        h.update(block)
+                        done_b += len(block)
+                        while total and next_pct <= 90 and done_b * 100 // total >= next_pct:
+                            log(t("bkp.log_hash_progress").format(pct=next_pct))
+                            next_pct += 10
+            except OSError as e:
+                log(f"  ✗ {rel}: {e}")
+                entries.append({"path": rel, "size": sizes[rel], "sha256": "", "error": str(e)})
+                continue
+            entries.append({"path": rel, "size": sizes[rel], "sha256": h.hexdigest()})
+            combined.update(h.hexdigest().encode("ascii"))
+        manifest = {
+            "source": str(src),
+            "generated": datetime.now().isoformat(timespec="seconds"),
+            "algorithm": "SHA-256",
+            "file_count": len(entries),
+            "total_bytes": total,
+            "unreadable": sum(1 for e in entries if e.get("error")),
+            # SHA-256 over the per-file SHA-256 values in path order (the same scheme
+            # as evidence_manifest.json)
+            "aggregate_sha256": combined.hexdigest(),
+            "files": entries,
+        }
+        (self.output_dir / "source_manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        log(t("bkp.log_hash_done").format(sha=manifest["aggregate_sha256"]))
+        return {k: manifest[k] for k in ("algorithm", "file_count", "total_bytes",
+                                         "unreadable", "aggregate_sha256", "generated")}
 
     def _work_dir(self, name: str) -> Path:
         """Empty working folder <output>/TEMP/<name> for intermediate files (removed by
@@ -1975,6 +2052,21 @@ class BackupImporter:
         self._stop_event.clear()
         if fmt:
             self.fmt = fmt
+        started = datetime.now()
+        lines: list[str] = []
+        user_log = log
+
+        def log(msg: str):          # also kept for the import protocol (import_log.txt)
+            lines.append(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}")
+            user_log(msg)
+
+        def _write_log():
+            try:
+                if self.output_dir.is_dir():
+                    (self.output_dir / "import_log.txt").write_text(
+                        "\n".join(lines) + "\n", encoding="utf-8")
+            except OSError:
+                pass
 
         def _worker():
             # done() must always be called, or the GUI would wait for ever
@@ -1984,6 +2076,8 @@ class BackupImporter:
                 log(f"✗ {type(e).__name__}: {e}")
                 self.cleanup()
                 done(False, str(e))
+            finally:
+                _write_log()
 
         def _work():
             import time
@@ -2007,6 +2101,15 @@ class BackupImporter:
             log(f"📂 Source         : {self.backup_path}")
             log(t("bkp.log_output").format(dir=self.output_dir))
             log("─" * 52)
+
+            source_hash = None
+            if self.hash_source:
+                source_hash = self._hash_source(log)
+                if source_hash is None:
+                    log("■ " + t("bkp.log_stopped"))
+                    done(False, t("bkp.stopped_msg"))
+                    return
+                log("")
 
             # Extraction
             try:
@@ -2075,17 +2178,35 @@ class BackupImporter:
                 else:
                     log(f"  ✗ {res.error}  ({res.elapsed:.1f} s)")
 
-            # Write summary
+            # Write summary (also the import protocol shown in the reports)
+            import platform
+            from core.version import full_version
             summary = {
                 "source":      str(self.backup_path),
                 "format":      self.detected_format,
                 "format_name": fmt_label,
                 "imported_at": datetime.now().isoformat(),
+                "tool":        {"name": "ForenziQ", "version": full_version()},
+                "system":      platform.platform(),
+                "started":     started.isoformat(timespec="seconds"),
+                "finished":    datetime.now().isoformat(timespec="seconds"),
+                "duration_s":  round(time.time() - t0, 1),
+                "output_dir":  str(self.output_dir),
+                "options": {
+                    "modules": list(modules),
+                    "export_formats": list(self.export_formats),
+                    "android_structure": self.android_structure,
+                    "password_given": bool(self.password),
+                    "hash_source": self.hash_source,
+                },
                 "modules": {
-                    r.key: {"ok": r.ok, "records": r.records, "error": r.error}
+                    r.key: {"ok": r.ok, "records": r.records, "error": r.error,
+                            "elapsed_s": round(r.elapsed, 1)}
                     for r in results
                 },
             }
+            if source_hash:
+                summary["source_hash"] = source_hash
             if self.smartswitch_info:
                 summary["smartswitch"] = self.smartswitch_info
                 try:

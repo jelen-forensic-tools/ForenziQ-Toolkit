@@ -74,6 +74,8 @@ class BackupImportPanel(ctk.CTkFrame):
         self._export_vars: dict[str, ctk.BooleanVar] = {
             k: ctk.BooleanVar(value=False) for k in EXPORT_FORMATS}
         self._android_var = ctk.BooleanVar(value=False)
+        # SHA-256 of the source backup before the import (on by default: evidence)
+        self._hash_var = ctk.BooleanVar(value=True)
         # encrypted backup: password asked for / user chose to read only the plain parts
         self._needs_password = False
         self._skip_password = False
@@ -183,6 +185,8 @@ class BackupImportPanel(ctk.CTkFrame):
                               emoji=emoji, in_all=False)
         self._modules.add("android_fs", t("bkp.android_opt"), self._android_var,
                           desc=t("bkp.android_desc"), emoji="📱", in_all=False)
+        self._modules.add("hash_source", t("bkp.hash_opt"), self._hash_var,
+                          desc=t("bkp.hash_desc"), emoji="🔐", in_all=False)
 
     def _format_btn(self, parent, row, icon, title, sub, value, enabled=True) -> ctk.CTkFrame:
         is_sel = self._selected_fmt.get() == value
@@ -339,7 +343,7 @@ class BackupImportPanel(ctk.CTkFrame):
             self._backup_path, self._output_dir, fmt, password=self._password_entry.get(),
             export_formats=[k for k, v in self._export_vars.items() if v.get()],
             android_structure=self._android_var.get(),
-            allow_no_password=self._skip_password)
+            allow_no_password=self._skip_password, hash_source=self._hash_var.get())
         self._importer.run(
             modules=selected,
             log=self._log_append_ts,

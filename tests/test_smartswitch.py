@@ -326,6 +326,67 @@ def test_import_results_reports_and_timeline(tmp_path):
     assert {"sms", "call", "photo", "note", "clip", "app", "device", "browser"} <= srcs
 
 
+def test_import_protocol_and_source_hashes(tmp_path):
+    """The import hashes the untouched source, keeps a protocol, and all three reports
+    show it (with the SHA-256 of the data files); Excel keeps every field."""
+    from core.backup_importer import results_from_output
+    from pathlib import Path
+    src = Path(ss_builder.build_mobile(str(tmp_path)))
+    out = tmp_path / "out"
+    _imp, logs, res = _import(src, out)
+    assert res["ok"], logs
+
+    man = _load(out, "source_manifest.json")
+    on_disk = sorted(p.relative_to(src).as_posix() for p in src.rglob("*") if p.is_file())
+    assert [f["path"] for f in man["files"]] == on_disk
+    first = man["files"][0]
+    assert first["sha256"] == hashlib.sha256((src / first["path"]).read_bytes()).hexdigest()
+    agg = hashlib.sha256("".join(f["sha256"] for f in man["files"]).encode()).hexdigest()
+    assert man["aggregate_sha256"] == agg
+
+    summary = _load(out, "import_summary.json")
+    assert summary["source_hash"]["aggregate_sha256"] == agg
+    assert summary["tool"]["version"] and summary["started"] and summary["finished"]
+    assert "password" not in json.dumps(summary["options"]).replace("password_given", "")
+    log_txt = (out / "import_log.txt").read_text(encoding="utf-8")
+    assert agg in log_txt and log_txt.startswith("[")
+
+    results, info = results_from_output(out)
+    from core.report import generate_report, generate_pdf_report, generate_excel_report
+    html = open(generate_report(results, info, str(out)), encoding="utf-8").read()
+    assert 'id="sec-integrity"' in html and agg in html
+    sms_sha = hashlib.sha256((out / "sms.json").read_bytes()).hexdigest()
+    assert sms_sha in html
+    generate_pdf_report(results, info, str(out))
+
+    from openpyxl import load_workbook
+    wb = load_workbook(generate_excel_report(results, info, str(out)))
+    integ = next(ws for ws in wb.worksheets if agg in
+                 [c.value for row in ws.iter_rows() for c in row])
+    assert integ is not None
+    sms = next(r for r in results if r.module == "sms")
+    ws = next(w for w in wb.worksheets if w.title == sms.label.replace("/", "-"))
+    head = [c.value for c in ws[1]]
+    assert len(ws.tables) == 1 and ws.max_row == len(sms.data) + 1
+    # the readable columns first, then every other non-empty field of the JSON
+    keys = {k for rec in sms.data for k, v in rec.items() if v not in (None, "", [], {})}
+    assert len(head) >= len(keys) - 1
+    import datetime as _dt
+    assert any(isinstance(c.value, _dt.datetime) for c in ws["A"][1:])
+
+
+def test_source_hash_can_be_turned_off(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    imp = BackupImporter(str(src), str(out), hash_source=False)
+    res, ev = {}, threading.Event()
+    imp.run(["bkp_contacts"], lambda m: None,
+            lambda ok, msg: (res.update(ok=ok), ev.set()))
+    assert ev.wait(60) and res["ok"]
+    assert not (out / "source_manifest.json").exists()
+    assert "source_hash" not in _load(out, "import_summary.json")
+
+
 def test_media_needs_free_space(tmp_path, monkeypatch):
     """Media are not copied when they would fill the output disk; the rest goes on."""
     import collections
