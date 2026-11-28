@@ -20,6 +20,7 @@ import threading
 from typing import Optional
 
 from .i18n import t
+from .pathsafe import safe_join
 
 # ── Optional import ────────────────────────────────────────────────────────
 try:
@@ -287,12 +288,12 @@ async def _afc_copy_dir(afc, remote_path: str, local_dir: str,
         try:
             stat = await _aw(afc.stat(remote_child))
             if stat.get("st_ifmt") == "S_IFDIR":
-                local_child = os.path.join(local_dir, item)
+                local_child = safe_join(local_dir, item)
                 os.makedirs(local_child, exist_ok=True)
                 await _afc_copy_dir(afc, remote_child, local_child, copied, progress_cb)
             else:
                 data = await _afc_read(afc, remote_child)
-                local_path = os.path.join(local_dir, item)
+                local_path = safe_join(local_dir, item)
                 with open(local_path, "wb") as out:
                     out.write(data)
                 mt = stat.get("st_mtime")

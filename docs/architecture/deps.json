@@ -612,7 +612,7 @@
   "core.case_tags": {
    "module": "core.case_tags",
    "path": "core/case_tags.py",
-   "lines": 413,
+   "lines": 415,
    "doc": "core/case_tags.py — tagging of records, audit trail and keyword lists.",
    "classes": [
     {
@@ -652,7 +652,7 @@
   "core.contacts_xlsx": {
    "module": "core.contacts_xlsx",
    "path": "core/contacts_xlsx.py",
-   "lines": 41,
+   "lines": 46,
    "doc": "core/contacts_xlsx.py — contacts as a simple Excel sheet: name + numbers only.",
    "classes": [],
    "functions": [
@@ -697,7 +697,7 @@
   "core.export_formats": {
    "module": "core.export_formats",
    "path": "core/export_formats.py",
-   "lines": 166,
+   "lines": 171,
    "doc": "core/export_formats.py — export the JSON tables of an import into the formats the user",
    "classes": [],
    "functions": [
@@ -886,7 +886,7 @@
   "core.ios_manager": {
    "module": "core.ios_manager",
    "path": "core/ios_manager.py",
-   "lines": 307,
+   "lines": 308,
    "doc": "core/ios_manager.py — iOS device manager via pymobiledevice3.",
    "classes": [
     {
@@ -919,7 +919,7 @@
   "core.ios_ramdisk": {
    "module": "core.ios_ramdisk",
    "path": "core/ios_ramdisk.py",
-   "lines": 320,
+   "lines": 331,
    "doc": "core/ios_ramdisk.py — Forensic acquisition from a booted SSH ramdisk",
    "classes": [
     {
@@ -996,7 +996,7 @@
   "core.pathsafe": {
    "module": "core.pathsafe",
    "path": "core/pathsafe.py",
-   "lines": 92,
+   "lines": 117,
    "doc": "Helpers for turning names taken from evidence into safe local paths.",
    "classes": [],
    "functions": [
@@ -2486,7 +2486,7 @@
   "tests.test_architecture": {
    "module": "tests.test_architecture",
    "path": "tests/test_architecture.py",
-   "lines": 81,
+   "lines": 88,
    "doc": "Architecture rules, checked with the static analysis of tools/arch_graph.py.",
    "classes": [],
    "functions": [
@@ -2495,7 +2495,8 @@
     "test_app_code_does_not_import_tests_or_tools",
     "test_subpackages_are_self_contained",
     "test_no_import_cycles",
-    "test_architecture_docs_are_current"
+    "test_architecture_docs_are_current",
+    "test_every_module_has_a_plain_description"
    ],
    "group": "tests",
    "desc": {
@@ -2513,7 +2514,7 @@
   "tests.test_evidence_and_exports": {
    "module": "tests.test_evidence_and_exports",
    "path": "tests/test_evidence_and_exports.py",
-   "lines": 163,
+   "lines": 179,
    "doc": "Evidence manifest (chain of custody) and CSV/XLSX/HTML table exports.",
    "classes": [],
    "functions": [
@@ -2527,6 +2528,7 @@
     "test_xlsx_export_keeps_text_literal",
     "test_html_export_escapes",
     "test_export_nothing_requested",
+    "test_contacts_xlsx_control_characters",
     "test_contacts_xlsx_literal"
    ],
    "group": "tests",
@@ -2603,7 +2605,7 @@
   "tests.test_pathsafe": {
    "module": "tests.test_pathsafe",
    "path": "tests/test_pathsafe.py",
-   "lines": 120,
+   "lines": 163,
    "doc": "Safe local paths for names that come from phones and backups (core/pathsafe.py).",
    "classes": [],
    "functions": [
@@ -2614,7 +2616,11 @@
     "test_safe_extract_tar_blocks_traversal",
     "test_safe_extract_tar_stops",
     "test_smartswitch_local_parts",
-    "test_keyword_list_names"
+    "test_keyword_list_names",
+    "test_safe_join_keeps_device_backslashes",
+    "test_safe_extract_tar_no_silent_overwrite",
+    "test_safe_extract_tar_hard_link_to_renamed_target",
+    "test_keyword_list_names_stay_compatible"
    ],
    "group": "tests",
    "desc": {
@@ -3091,7 +3097,7 @@
    "dst": "core.i18n",
    "lazy": false,
    "lines": [
-    7
+    9
    ]
   },
   {
@@ -3182,6 +3188,14 @@
    ]
   },
   {
+   "src": "core.ios_manager",
+   "dst": "core.pathsafe",
+   "lazy": false,
+   "lines": [
+    23
+   ]
+  },
+  {
    "src": "core.ios_ramdisk",
    "dst": "core.i18n",
    "lazy": false,
@@ -3195,7 +3209,6 @@
    "dst": "core.pathsafe",
    "lazy": false,
    "lines": [
-    29,
     29
    ]
   },
@@ -4276,7 +4289,8 @@
    "dst": "core.contacts_xlsx",
    "lazy": true,
    "lines": [
-    157
+    165,
+    173
    ]
   },
   {
@@ -4352,7 +4366,8 @@
    "dst": "core.case_tags",
    "lazy": true,
    "lines": [
-    115
+    115,
+    159
    ]
   },
   {

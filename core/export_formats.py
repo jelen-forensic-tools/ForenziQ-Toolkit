@@ -21,15 +21,18 @@ EXPORT_FORMATS = ("csv", "xlsx", "html")
 _SKIP = {"import_summary.json"}
 _XLSX_CELL_MAX = 32767
 _ILLEGAL_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
-# Text a spreadsheet would run as a formula. "+"/"-" only when not followed by a digit,
-# space, "(" or "." so phone numbers and negative numbers stay untouched.
-_CSV_FORMULA = re.compile(r"^(?:[=@\t\r]|[+-](?=[^\d\s(.]))")
+# Text a spreadsheet would run as a formula: anything starting with = @ TAB CR + -,
+# except plain numbers and phone numbers ("+420 777 123 456", "-5", "+1 (555) 010-0000").
+_CSV_FORMULA_START = ("=", "@", "\t", "\r", "+", "-")
+_PLAIN_NUMBER = re.compile(r"[+-]?[\d\s().\-/]+")
 
 
 def _csv_cell(v) -> str:
     """CSV value that opens as literal text in Excel/LibreOffice (no formula injection)."""
     s = _cell(v)
-    return "'" + s if _CSV_FORMULA.match(s) else s
+    if s.startswith(_CSV_FORMULA_START) and not _PLAIN_NUMBER.fullmatch(s):
+        return "'" + s
+    return s
 
 
 def _tables(output_dir: Path) -> list[tuple[str, list[dict]]]:
@@ -85,7 +88,7 @@ def export_tables(output_dir: str | Path, formats, log: Callable[[str], None] = 
             cols = _columns(rows)
             with open(d / f"{name}.csv", "w", encoding="utf-8-sig", newline="") as fh:
                 w = csv.writer(fh)
-                w.writerow(cols)
+                w.writerow([_csv_cell(c) for c in cols])
                 for r in rows:
                     w.writerow([_csv_cell(r.get(c)) for c in cols])
         done["csv"] = str(d)
@@ -112,8 +115,10 @@ def export_tables(output_dir: str | Path, formats, log: Callable[[str], None] = 
             ws.freeze_panes = "A2"
             hdr = []
             for c in cols:
-                cell = WriteOnlyCell(ws, value=c)
+                cell = WriteOnlyCell(ws, value=_ILLEGAL_XML.sub("", str(c)))
                 cell.font = bold
+                if cell.value.startswith("="):
+                    cell.data_type = "s"
                 hdr.append(cell)
             ws.append(hdr)
             for r in rows:

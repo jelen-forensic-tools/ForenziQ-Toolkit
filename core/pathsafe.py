@@ -43,20 +43,30 @@ def safe_relpath(path: str, backslash_is_separator: bool = True) -> str:
 
 
 def safe_join(base: str, *untrusted: str) -> str:
-    """Join untrusted path pieces below `base`; the result always stays inside it."""
-    rel = safe_relpath("/".join(untrusted))
+    """Join untrusted pieces of a *device* path below `base`; the result always stays
+    inside it. A backslash is a file-name character on phones, so it is replaced,
+    never treated as a folder separator."""
+    rel = safe_relpath("/".join(untrusted), backslash_is_separator=False)
     return os.path.join(base, *rel.split("/")) if rel else base
 
 
+def _numbered(path: str, n: int) -> str:
+    stem, ext = os.path.splitext(path)
+    return f"{stem}_{n}{ext}"
+
+
 def unique_path(path: str) -> str:
-    """`path`, or `name_1.ext`, `name_2.ext`, ... if it already exists (never overwrite)."""
+    """`path`, or `name_1.ext`, `name_2.ext`, ... if it already exists (never overwrite).
+
+    Do not use it for files that belong together (a SQLite database and its -wal /
+    -shm files would get different numbers): keep such files in their own folder.
+    """
     if not os.path.exists(path):
         return path
-    stem, ext = os.path.splitext(path)
     n = 1
-    while os.path.exists(f"{stem}_{n}{ext}"):
+    while os.path.exists(_numbered(path, n)):
         n += 1
-    return f"{stem}_{n}{ext}"
+    return _numbered(path, n)
 
 
 def safe_extract_tar(tar: tarfile.TarFile, dest: str,
@@ -65,10 +75,14 @@ def safe_extract_tar(tar: tarfile.TarFile, dest: str,
 
     Member names are made safe component by component (Windows-invalid characters,
     reserved names, no traversal) and tarfile's 'data' filter rejects links and
-    special files pointing outside `dest`. Members that cannot be extracted are
-    skipped. Returns the local relative paths (``/``-separated) that were written.
+    special files pointing outside `dest`. Names that become equal on a
+    case-insensitive file system after sanitizing get a number instead of
+    overwriting each other. Members that cannot be extracted are skipped.
+    Returns the local relative paths (``/``-separated) of the files written.
     """
     done: list[str] = []
+    used: dict[str, str] = {}             # member name in the archive -> local name
+    taken: set[str] = set()               # normcase(local name)
     use_filter = hasattr(tarfile, "data_filter")
     for member in tar:
         if stopped and stopped():
@@ -78,13 +92,24 @@ def safe_extract_tar(tar: tarfile.TarFile, dest: str,
             continue
         if not use_filter and (member.issym() or member.islnk()):
             continue
+        if not member.isdir():
+            key = os.path.normcase(rel)
+            if key in taken:
+                n = 1
+                while os.path.normcase(_numbered(rel, n)) in taken:
+                    n += 1
+                rel = _numbered(rel, n)
+            taken.add(os.path.normcase(rel))
+            used[member.name] = rel
+        if member.islnk():                 # hard link: point at the renamed target
+            member.linkname = used.get(member.linkname, safe_relpath(member.linkname))
         member.name = rel
         try:
             if use_filter:
                 tar.extract(member, dest, filter="data")
             else:
                 tar.extract(member, dest, set_attrs=False)
-            if member.isfile():
+            if member.isfile() or member.islnk():
                 done.append(rel)
         except Exception:
             continue

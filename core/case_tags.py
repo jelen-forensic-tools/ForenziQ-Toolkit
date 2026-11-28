@@ -307,8 +307,10 @@ def keyword_dir() -> str:
 
 
 def _safe_name(name: str) -> str:
-    s = safe_component(name.strip())[:80].rstrip(" .")
-    return "list" if s in ("", "_") else s
+    s = name.strip()
+    if not s:
+        return "list"
+    return safe_component(s)[:80].rstrip(" .") or "_"
 
 
 def list_keyword_lists() -> list[str]:

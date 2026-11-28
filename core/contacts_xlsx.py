@@ -4,7 +4,11 @@ Extra numbers of the same contact go into the next columns.
 """
 from __future__ import annotations
 
+import re
+
 from core.i18n import t
+
+_ILLEGAL_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
 def write_name_numbers_xlsx(grouped: list[tuple[str, list[str]]], path: str) -> str:
@@ -23,7 +27,8 @@ def write_name_numbers_xlsx(grouped: list[tuple[str, list[str]]], path: str) -> 
         cell.fill = PatternFill("solid", fgColor="16213E")
         cell.alignment = Alignment(vertical="center")
     for name, nums in grouped:
-        ws.append([name] + list(nums))
+        ws.append([_ILLEGAL_XML.sub("", str(v)) if v is not None else None
+                   for v in [name] + list(nums)])
         for cell in ws[ws.max_row]:
             if isinstance(cell.value, str) and cell.value.startswith("="):
                 cell.data_type = "s"        # text from the phone, never a formula

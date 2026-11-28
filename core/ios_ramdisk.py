@@ -26,7 +26,7 @@ import datetime
 from typing import Callable, Optional
 
 from .i18n import t, has
-from .pathsafe import safe_join, unique_path
+from .pathsafe import safe_join
 
 try:
     import paramiko
@@ -224,12 +224,14 @@ class iOSRamdiskAcquirer:
             if spec["type"] == "dir":
                 os.makedirs(out_sub, exist_ok=True)
                 for rp in remote_paths:
-                    self._pull_dir(rp, out_sub, res)
+                    sub = safe_join(out_sub, rp)            # mirror the device path
+                    os.makedirs(sub, exist_ok=True)
+                    self._pull_dir(rp, sub, res)
                 res.file_path = out_sub
             else:
                 os.makedirs(out_sub, exist_ok=True)
                 for rp in remote_paths:
-                    self._pull_file(rp, out_sub, res)
+                    self._pull_file(rp, safe_join(out_sub, os.path.dirname(rp)), res)
                 res.file_path = out_sub
             res.count = len(res.data)
             res.success = bool(res.data)
@@ -270,10 +272,19 @@ class iOSRamdiskAcquirer:
 
     def _pull_file(self, remote: str, out_dir: str, res: RamdiskResult):
         name = os.path.basename(remote)
-        local = unique_path(safe_join(out_dir, name))
+        os.makedirs(out_dir, exist_ok=True)
+        local = safe_join(out_dir, name)
         self._log(t("x.copying").format(name=name))
         self._sftp.get(remote, local)
         res.data.append(self._file_meta(local, remote))
+        # SQLite keeps the newest changes in -wal / -journal files next to the database
+        for suffix in ("-wal", "-shm", "-journal"):
+            if self._remote_exists(remote + suffix):
+                try:
+                    self._sftp.get(remote + suffix, local + suffix)
+                    res.data.append(self._file_meta(local + suffix, remote + suffix))
+                except Exception:
+                    pass
 
     def _pull_dir(self, remote_dir: str, out_dir: str, res: RamdiskResult,
                   depth: int = 0):
@@ -292,7 +303,7 @@ class iOSRamdiskAcquirer:
                 os.makedirs(sub, exist_ok=True)
                 self._pull_dir(rpath, sub, res, depth + 1)
             else:
-                local = unique_path(safe_join(out_dir, e.filename))
+                local = safe_join(out_dir, e.filename)
                 try:
                     self._log(t("x.copying").format(name=e.filename))
                     self._sftp.get(rpath, local)

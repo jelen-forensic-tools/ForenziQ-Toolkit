@@ -375,17 +375,18 @@ class Extractor:
                 break
             # Keep the name unique (files with the same name in different
             # folders would otherwise overwrite each other).
+            # Windows file names are case-insensitive: IMG.JPG and img.jpg collide.
             filename = safe_component(os.path.basename(remote_path))
-            if filename in used_names:
+            if os.path.normcase(filename) in used_names:
                 stem, ext = os.path.splitext(filename)
                 parent = safe_component(os.path.basename(os.path.dirname(remote_path)))
                 filename = f"{stem}_{parent}{ext}"
                 n = 1
-                while filename in used_names:
+                while os.path.normcase(filename) in used_names:
                     filename = f"{stem}_{parent}_{n}{ext}"
                     n += 1
-            used_names.add(filename)
-            local_path = os.path.join(media_dir, filename)
+            used_names.add(os.path.normcase(filename))
+            local_path = unique_path(os.path.join(media_dir, filename))
             if self.adb.pull(remote_path, local_path):
                 pulled += 1
             else:
@@ -771,12 +772,11 @@ class Extractor:
                 r"\( -iname '*.jpg' -o -iname '*.jpeg' \) 2>/dev/null",
                 timeout=30
             )
-            remote_paths = [p.strip() for p in paths_raw.split("\n") if p.strip()][:100]
+            remote_paths = [p.strip() for p in paths_raw.split("\n") if p.strip()]
             for rp in remote_paths:
                 if self._stopped():
                     break
-                fname = os.path.basename(rp)
-                lp    = os.path.join(temp_dir, fname)
+                lp = unique_path(safe_join(temp_dir, os.path.basename(rp)))
                 if self.adb.pull(rp, lp):
                     image_files.append(lp)
 
@@ -891,11 +891,11 @@ class Extractor:
                 "find /sdcard/DCIM /sdcard/Download -type f 2>/dev/null",
                 timeout=30
             )
-            remote_paths = [p.strip() for p in paths_raw.split("\n") if p.strip()][:50]
+            remote_paths = [p.strip() for p in paths_raw.split("\n") if p.strip()]
             for rp in remote_paths:
                 if self._stopped():
                     break
-                lp = os.path.join(temp_dir, os.path.basename(rp))
+                lp = unique_path(safe_join(temp_dir, os.path.basename(rp)))
                 if self.adb.pull(rp, lp):
                     local_files.append(lp)
 
@@ -1671,14 +1671,14 @@ class Extractor:
                 continue
             items = [i.strip() for i in ls.split("\n") if i.strip()]
             # Pull the app backup
-            local_dir = os.path.join(self.output_dir, "app_backups", app_name)
+            local_dir = safe_join(os.path.join(self.output_dir, "app_backups"), app_name)
             os.makedirs(local_dir, exist_ok=True)
             pulled = 0
             for item in items:
                 if self._stopped():
                     break
                 remote = f"{remote_dir}/{item}"
-                local  = os.path.join(local_dir, item)
+                local  = safe_join(local_dir, item)
                 if self.adb.pull(remote, local, timeout=180):
                     pulled += 1
             results["app_backups"][app_name] = {

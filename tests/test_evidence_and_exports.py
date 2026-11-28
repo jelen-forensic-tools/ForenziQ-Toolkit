@@ -89,6 +89,8 @@ ROWS = [
      "extra": "only here"},
     {"date": "2026-01-03 12:00:00", "address": "@SUM(A1)", "body": "+cmd|' /C calc'!A0",
      "ctrl": "bad\x01char"},
+    {"date": "2026-01-04 13:00:00", "address": "+1 (555) 010-0000", "body": "-2+3+cmd|' /C calc'!A0",
+     '=HYPERLINK("http://h")': "column name from the device"},
 ]
 
 
@@ -109,7 +111,7 @@ def test_csv_export(export_dir):
     assert sorted(p.name for p in d.iterdir()) == ["backup_inventory.csv", "sms.csv"]
     with open(d / "sms.csv", encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
-    assert list(rows[0]) == ["date", "address", "body", "count", "read", "meta", "extra", "ctrl"]
+    assert list(rows[0])[:8] == ["date", "address", "body", "count", "read", "meta", "extra", "ctrl"]
     assert rows[0]["address"] == "+420 777 123 456"                 # phone numbers untouched
     assert rows[0]["body"] == "Ahoj 😀 – žluťoučký"
     assert rows[0]["read"] == "true" and json.loads(rows[0]["meta"]) == {"a": [1, 2]}
@@ -118,6 +120,11 @@ def test_csv_export(export_dir):
     assert rows[1]["body"] == "'" + ROWS[1]["body"]
     assert rows[2]["address"] == "'@SUM(A1)"
     assert rows[2]["body"] == "'" + ROWS[2]["body"]
+    assert rows[3]["address"] == "+1 (555) 010-0000"                # phone number untouched
+    assert rows[3]["body"] == "'" + ROWS[3]["body"]                 # starts with a digit, still a formula
+    with open(d / "sms.csv", encoding="utf-8-sig", newline="") as f:
+        header = next(csv.reader(f))
+    assert header[-1] == "'" + '=HYPERLINK("http://h")'              # header cells are guarded too
 
 
 def test_xlsx_export_keeps_text_literal(export_dir):
@@ -127,6 +134,7 @@ def test_xlsx_export_keeps_text_literal(export_dir):
     assert wb.sheetnames == ["backup_inventory", "sms"]
     ws = wb["sms"]
     hdr = [c.value for c in ws[1]]
+    assert all(c.data_type != "f" for c in ws[1])
     col = {name: i for i, name in enumerate(hdr)}
     rows = list(ws.iter_rows(min_row=2))
     assert len(rows) == len(ROWS)
@@ -140,7 +148,7 @@ def test_xlsx_export_keeps_text_literal(export_dir):
 def test_html_export_escapes(export_dir):
     out = export_tables(export_dir, ["html"])
     page = (export_dir / "html" / "sms.html").read_text(encoding="utf-8")
-    assert "<h2>sms (3)</h2>" in page
+    assert "<h2>sms (4)</h2>" in page
     assert "&quot;http://x&quot;" in page and '"http://x"' not in page
     index = (export_dir / "html" / "index.html").read_text(encoding="utf-8")
     assert "sms.html" in index and "backup_inventory.html" in index
@@ -150,6 +158,14 @@ def test_html_export_escapes(export_dir):
 def test_export_nothing_requested(export_dir):
     assert export_tables(export_dir, []) == {}
     assert not (export_dir / "csv").exists()
+
+
+def test_contacts_xlsx_control_characters(tmp_path):
+    from openpyxl import load_workbook
+    from core.contacts_xlsx import write_name_numbers_xlsx
+    p = write_name_numbers_xlsx([("Bell\x07 Jan", ["+420\x00111"])], str(tmp_path / "c.xlsx"))
+    ws = load_workbook(p).active
+    assert ws["A2"].value == "Bell Jan" and ws["B2"].value == "+420111"
 
 
 def test_contacts_xlsx_literal(tmp_path):
