@@ -235,6 +235,17 @@ class ResultsPanel(ctk.CTkFrame):
     # Modules that are extracted/used internally but not shown as result cards
     _HIDDEN_MODULES = {"user_data_tree"}
 
+    def set_report_busy(self, kind: str | None):
+        """While a report is being built: buttons disabled and "Building PDF…" shown
+        (a large PDF with photo previews takes minutes); None restores them."""
+        btns = {"HTML": self._btn_html, "PDF": self._btn_pdf, "Excel": self._btn_excel}
+        for name, b in btns.items():
+            b.configure(state="disabled" if kind else "normal",
+                        text=f"{name}…" if kind == name else name)
+        self._report_lbl.configure(
+            text=t("res.report_busy").format(kind=kind) if kind else t("res.reports"),
+            text_color=ACCENT if kind else TEXT_MUTED)
+
     def update_results(self, results: list):
         results = [r for r in results if getattr(r, "module", "") not in self._HIDDEN_MODULES]
         self._results = results

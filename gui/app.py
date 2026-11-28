@@ -995,6 +995,38 @@ class ForenziQApp(ctk.CTk):
     def _update_results_panel(self, results):
         self._results_panel.update_results(results)
 
+    def _report_busy(self, kind: str | None):
+        panel = self._view_panels.get("results") or getattr(self, "_results_panel", None)
+        if panel is not None and hasattr(panel, "set_report_busy"):
+            panel.set_report_busy(kind)
+
+    def _report_running(self) -> bool:
+        return bool(getattr(self, "_report_job", None))
+
+    def _run_report_job(self, kind: str, build, on_done, err_key: str | None = None):
+        """Build a report in a thread with visible progress; one report at a time."""
+        if self._report_running():
+            return
+        self._report_job = kind
+        self._report_busy(kind)
+
+        def _finish(ok, value):
+            self._report_job = None
+            self._report_busy(None)
+            if ok:
+                on_done(value)
+            else:
+                self._show_error(t(err_key).format(e=value) if err_key else str(value))
+
+        def _worker():
+            try:
+                value = build()
+                self.after(0, lambda: _finish(True, value))
+            except Exception as e:
+                self.after(0, lambda err=e: _finish(False, err))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _ensure_results(self) -> bool:
         """Results for the report buttons. When none are loaded (the app was restarted
         after an import, or the results came from elsewhere) they are read back from an
@@ -1035,19 +1067,13 @@ class ForenziQApp(ctk.CTk):
             return
 
         case_meta = getattr(self, "_case_meta", None)
+        results, info, out = self._extraction_results, self.device_info, self.output_dir
 
-        def _worker():
-            try:
-                from core.report import generate_pdf_report
-                path = generate_pdf_report(
-                    self._extraction_results, self.device_info, self.output_dir,
-                    case_meta=case_meta,
-                )
-                self.after(0, lambda: self._on_pdf_done(path))
-            except Exception as e:
-                self.after(0, lambda err=e: self._show_error(t("err.pdf").format(e=err)))
+        def _build():
+            from core.report import generate_pdf_report
+            return generate_pdf_report(results, info, out, case_meta=case_meta)
 
-        threading.Thread(target=_worker, daemon=True).start()
+        self._run_report_job("PDF", _build, self._on_pdf_done, "err.pdf")
 
     def _on_pdf_done(self, path: str):
         if os.path.exists(path):
@@ -1057,17 +1083,15 @@ class ForenziQApp(ctk.CTk):
         if not self._ensure_results():
             return
 
-        def _worker():
-            try:
-                from core.report import generate_excel_report
-                path = generate_excel_report(
-                    self._extraction_results, self.device_info, self.output_dir
-                )
-                self.after(0, lambda: os.startfile(path) if os.path.exists(path) else None)
-            except Exception as e:
-                self.after(0, lambda err=e: self._show_error(t("err.excel").format(e=err)))
+        results, info, out = self._extraction_results, self.device_info, self.output_dir
 
-        threading.Thread(target=_worker, daemon=True).start()
+        def _build():
+            from core.report import generate_excel_report
+            return generate_excel_report(results, info, out)
+
+        self._run_report_job("Excel", _build,
+                             lambda path: os.startfile(path) if os.path.exists(path) else None,
+                             "err.excel")
 
     # ── Evidence integrity / chain-of-custody ──────────────────────────────────
 
@@ -1165,16 +1189,13 @@ class ForenziQApp(ctk.CTk):
 
         # Re-generate so the report reflects the current case details and Settings
         # (branding, logos) – same behaviour as the PDF export.
-        def _worker():
-            try:
-                from core.report import generate_report
-                path = generate_report(results, self.device_info, self.output_dir,
-                                       case_meta=case_meta)
-                self.after(0, lambda: os.startfile(path))
-            except Exception as e:
-                self.after(0, lambda err=e: self._show_error(str(err)))
+        info, out = self.device_info, self.output_dir
 
-        threading.Thread(target=_worker, daemon=True).start()
+        def _build():
+            from core.report import generate_report
+            return generate_report(results, info, out, case_meta=case_meta)
+
+        self._run_report_job("HTML", _build, os.startfile)
 
     def _show_error(self, msg: str):
         dialog = ctk.CTkToplevel(self)
