@@ -1343,6 +1343,22 @@
    ],
    "group": "tests"
   },
+  "tests.test_architecture": {
+   "module": "tests.test_architecture",
+   "path": "tests/test_architecture.py",
+   "lines": 81,
+   "doc": "Architecture rules, checked with the static analysis of tools/arch_graph.py.",
+   "classes": [],
+   "functions": [
+    "arch",
+    "test_core_does_not_import_gui",
+    "test_app_code_does_not_import_tests_or_tools",
+    "test_subpackages_are_self_contained",
+    "test_no_import_cycles",
+    "test_architecture_docs_are_current"
+   ],
+   "group": "tests"
+  },
   "tests.test_leapp": {
    "module": "tests.test_leapp",
    "path": "tests/test_leapp.py",
@@ -3060,6 +3076,7 @@
   ],
   "pytest": [
    "tests.conftest",
+   "tests.test_architecture",
    "tests.test_leapp",
    "tests.test_smartswitch"
   ],
