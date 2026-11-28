@@ -1351,6 +1351,41 @@
    ],
    "group": "tests"
   },
+  "tests.mkext4": {
+   "module": "tests.mkext4",
+   "path": "tests/mkext4.py",
+   "lines": 271,
+   "doc": "Synthetic ext4 image writer for testing core/adump/ext4.py.",
+   "classes": [
+    {
+     "name": "_Image",
+     "methods": 2,
+     "bases": []
+    }
+   ],
+   "functions": [
+    "build",
+    "write_tree"
+   ],
+   "group": "tests"
+  },
+  "tests.mkf2fs": {
+   "module": "tests.mkf2fs",
+   "path": "tests/mkf2fs.py",
+   "lines": 307,
+   "doc": "Synthetic F2FS image writer for testing core/adump/f2fs.py (layout per include/linux/f2fs_fs.h).",
+   "classes": [
+    {
+     "name": "Img",
+     "methods": 2,
+     "bases": []
+    }
+   ],
+   "functions": [
+    "build"
+   ],
+   "group": "tests"
+  },
   "tests.ss_builder": {
    "module": "tests.ss_builder",
    "path": "tests/ss_builder.py",
@@ -1365,6 +1400,33 @@
     "backup_root",
     "enc_with",
     "build_mobile"
+   ],
+   "group": "tests"
+  },
+  "tests.test_adump": {
+   "module": "tests.test_adump",
+   "path": "tests/test_adump.py",
+   "lines": 355,
+   "doc": "Android dump readers (core/adump) on synthetic images.",
+   "classes": [
+    {
+     "name": "_AbxWriter",
+     "methods": 7,
+     "bases": []
+    }
+   ],
+   "functions": [
+    "ext4_image",
+    "test_ext4_reads_every_file_exactly",
+    "test_ext4_metadata_and_lookup",
+    "test_ext4_single_partition_detected",
+    "f2fs_source",
+    "test_f2fs_reads_every_file_exactly",
+    "small_ext4",
+    "test_gpt_disk_finds_userdata",
+    "test_sparse_image_expands_exactly",
+    "test_superblock_scan_without_partition_table",
+    "test_abx_and_plain_xml"
    ],
    "group": "tests"
   },
@@ -2857,6 +2919,43 @@
    ]
   },
   {
+   "src": "tests.test_adump",
+   "dst": "core.adump.abx",
+   "lazy": false,
+   "lines": [
+    16
+   ]
+  },
+  {
+   "src": "tests.test_adump",
+   "dst": "core.adump.ext4",
+   "lazy": false,
+   "lines": [
+    17
+   ]
+  },
+  {
+   "src": "tests.test_adump",
+   "dst": "core.adump.f2fs",
+   "lazy": false,
+   "lines": [
+    18
+   ]
+  },
+  {
+   "src": "tests.test_adump",
+   "dst": "core.adump.image",
+   "lazy": false,
+   "lines": [
+    19,
+    19,
+    19,
+    19,
+    19,
+    19
+   ]
+  },
+  {
    "src": "tests.test_ios_backup",
    "dst": "core.ios_backup_crypto",
    "lazy": false,
@@ -3139,6 +3238,7 @@
   ],
   "pytest": [
    "tests.conftest",
+   "tests.test_adump",
    "tests.test_architecture",
    "tests.test_ios_backup",
    "tests.test_leapp",
