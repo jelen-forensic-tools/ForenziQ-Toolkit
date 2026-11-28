@@ -47,6 +47,14 @@ def _aes_cbc_decrypt(key: bytes, data: bytes) -> bytes:
     return dec.update(data) + dec.finalize()
 
 
+def _strip_pkcs7(data: bytes) -> bytes:
+    """Remove PKCS#7 padding if it is valid; otherwise return the data unchanged."""
+    n = data[-1] if data else 0
+    if 1 <= n <= 16 and len(data) >= n and data[-n:] == bytes([n]) * n:
+        return data[:-n]
+    return data
+
+
 class Keybag:
     """Backup keybag from Manifest.plist → unlock the class keys with the backup password."""
 
@@ -146,12 +154,13 @@ class EncryptedBackup:
             raise ValueError("Manifest.plist has no ManifestKey")
         clas = struct.unpack("<I", mk[:4])[0]
         key = self.keybag.unwrap_key_for_class(clas, mk[4:])
-        return _aes_cbc_decrypt(key, enc_bytes)
+        return _strip_pkcs7(_aes_cbc_decrypt(key, enc_bytes))
 
     def decrypt_file(self, file_blob: bytes, enc_bytes: bytes) -> bytes:
         prot, wrapped, size = _parse_mbfile(file_blob)
         if prot is None or wrapped is None:
-            return enc_bytes[:size] if size else enc_bytes   # unencrypted file
+            return enc_bytes                                  # unencrypted file
         key = self.keybag.unwrap_key_for_class(prot, wrapped)
         dec = _aes_cbc_decrypt(key, enc_bytes)
-        return dec[:size] if size else dec
+        # Size is the plaintext length; files without it (or 0) rely on the padding
+        return dec[:size] if size else _strip_pkcs7(dec)

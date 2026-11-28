@@ -124,6 +124,14 @@ class _WrongPassword(Exception):
     pass
 
 
+class _WorkCopyConnection(sqlite3.Connection):
+    """Connection to a temporary working copy; remembers the copy's path for cleanup.
+
+    (A plain sqlite3.Connection does not accept new attributes.)
+    """
+    tmp_path: Optional[str] = None
+
+
 class iOSBackupParser:
     """Parses iTunes/Finder iOS backups. Encrypted backups are decrypted with the
     backup password (core.ios_backup_crypto)."""
@@ -416,9 +424,9 @@ class iOSBackupParser:
             fd, tmp = tempfile.mkstemp(suffix=".sqlite", dir=work)
             os.close(fd)
             shutil.copy2(file_path, tmp)
-            conn = sqlite3.connect(tmp)
+            conn = sqlite3.connect(tmp, factory=_WorkCopyConnection)
             conn.row_factory = sqlite3.Row
-            conn._tmp_path = tmp  # type: ignore[attr-defined]
+            conn.tmp_path = tmp
             return conn
         except Exception:
             return None
@@ -427,7 +435,7 @@ class iOSBackupParser:
         if not conn:
             return
         try:
-            tmp = getattr(conn, "_tmp_path", None)
+            tmp = getattr(conn, "tmp_path", None)
             conn.close()
             if tmp and os.path.isfile(tmp):
                 os.unlink(tmp)

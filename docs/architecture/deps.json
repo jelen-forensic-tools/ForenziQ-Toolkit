@@ -182,7 +182,7 @@
   "core.backup_importer": {
    "module": "core.backup_importer",
    "path": "core/backup_importer.py",
-   "lines": 2410,
+   "lines": 2404,
    "doc": "core/backup_importer.py – Import and extraction of data from mobile backups.",
    "classes": [
     {
@@ -308,7 +308,7 @@
   "core.extractor": {
    "module": "core.extractor",
    "path": "core/extractor.py",
-   "lines": 1984,
+   "lines": 1998,
    "doc": "",
    "classes": [
     {
@@ -328,7 +328,7 @@
   "core.i18n": {
    "module": "core.i18n",
    "path": "core/i18n.py",
-   "lines": 2700,
+   "lines": 2726,
    "doc": "",
    "classes": [],
    "functions": [
@@ -344,7 +344,7 @@
   "core.ios_backup_crypto": {
    "module": "core.ios_backup_crypto",
    "path": "core/ios_backup_crypto.py",
-   "lines": 158,
+   "lines": 167,
    "doc": "core/ios_backup_crypto.py — decryption of encrypted iTunes/Finder iOS backups.",
    "classes": [
     {
@@ -364,7 +364,7 @@
   "core.ios_backup_parser": {
    "module": "core.ios_backup_parser",
    "path": "core/ios_backup_parser.py",
-   "lines": 1026,
+   "lines": 1025,
    "doc": "core/ios_backup_parser.py — Parses iTunes/Finder iOS backups (unencrypted and encrypted).",
    "classes": [
     {
@@ -377,6 +377,13 @@
      "methods": 0,
      "bases": [
       "Exception"
+     ]
+    },
+    {
+     "name": "_WorkCopyConnection",
+     "methods": 0,
+     "bases": [
+      "sqlite3.Connection"
      ]
     },
     {
@@ -1326,6 +1333,24 @@
    "functions": [],
    "group": "tests"
   },
+  "tests.ios_builder": {
+   "module": "tests.ios_builder",
+   "path": "tests/ios_builder.py",
+   "lines": 166,
+   "doc": "Build small synthetic iTunes/Finder iOS backups for tests.",
+   "classes": [
+    {
+     "name": "BackupBuilder",
+     "methods": 6,
+     "bases": []
+    }
+   ],
+   "functions": [
+    "aes_cbc_encrypt",
+    "file_id"
+   ],
+   "group": "tests"
+  },
   "tests.ss_builder": {
    "module": "tests.ss_builder",
    "path": "tests/ss_builder.py",
@@ -1356,6 +1381,25 @@
     "test_subpackages_are_self_contained",
     "test_no_import_cycles",
     "test_architecture_docs_are_current"
+   ],
+   "group": "tests"
+  },
+  "tests.test_ios_backup": {
+   "module": "tests.test_ios_backup",
+   "path": "tests/test_ios_backup.py",
+   "lines": 137,
+   "doc": "iOS backup parsing and decryption on synthetic backups (tests/ios_builder.py).",
+   "classes": [],
+   "functions": [
+    "encrypted_backup",
+    "plain_backup",
+    "test_plain_backup",
+    "test_encrypted_backup_with_password",
+    "test_encrypted_backup_wrong_password",
+    "test_encrypted_backup_without_password",
+    "test_device_info",
+    "test_keybag_rejects_wrong_password",
+    "test_decrypt_file_strips_padding"
    ],
    "group": "tests"
   },
@@ -1609,7 +1653,7 @@
    "dst": "core.export_formats",
    "lazy": true,
    "lines": [
-    2261
+    2255
    ]
   },
   {
@@ -1617,8 +1661,8 @@
    "dst": "core.extractor",
    "lazy": true,
    "lines": [
-    1512,
-    1512
+    1506,
+    1506
    ]
   },
   {
@@ -1627,7 +1671,7 @@
    "lazy": false,
    "lines": [
     34,
-    2320
+    2314
    ]
   },
   {
@@ -1640,16 +1684,16 @@
     536,
     594,
     632,
-    1486,
-    1561,
-    1685,
-    1719,
-    1754,
-    1815,
-    1866,
-    1906,
-    1946,
-    2004
+    1480,
+    1555,
+    1679,
+    1713,
+    1748,
+    1809,
+    1860,
+    1900,
+    1940,
+    1998
    ]
   },
   {
@@ -1657,8 +1701,8 @@
    "dst": "core.smartswitch_inventory",
    "lazy": true,
    "lines": [
-    1947,
-    1973
+    1941,
+    1967
    ]
   },
   {
@@ -1666,7 +1710,7 @@
    "dst": "core.version",
    "lazy": true,
    "lines": [
-    2219
+    2213
    ]
   },
   {
@@ -1748,7 +1792,7 @@
    "dst": "core.ios_backup_crypto",
    "lazy": true,
    "lines": [
-    256
+    264
    ]
   },
   {
@@ -2813,6 +2857,23 @@
    ]
   },
   {
+   "src": "tests.test_ios_backup",
+   "dst": "core.ios_backup_crypto",
+   "lazy": false,
+   "lines": [
+    10,
+    10
+   ]
+  },
+  {
+   "src": "tests.test_ios_backup",
+   "dst": "core.ios_backup_parser",
+   "lazy": false,
+   "lines": [
+    11
+   ]
+  },
+  {
    "src": "tests.test_leapp",
    "dst": "core.leapp",
    "lazy": false,
@@ -3031,7 +3092,9 @@
    "core.backup_importer",
    "core.ios_backup_crypto",
    "core.smartswitch",
-   "tests.ss_builder"
+   "tests.ios_builder",
+   "tests.ss_builder",
+   "tests.test_ios_backup"
   ],
   "customtkinter": [
    "gui.android_dump_panel",
@@ -3077,6 +3140,7 @@
   "pytest": [
    "tests.conftest",
    "tests.test_architecture",
+   "tests.test_ios_backup",
    "tests.test_leapp",
    "tests.test_smartswitch"
   ],
