@@ -26,9 +26,12 @@ device name and date), SmartSwitchBackup.bk (encrypted device / account / catego
 info) and PathMap.json. The category ZIPs themselves are plain, their members (and
 the .bk files) use the same AES-128-CBC layout as above. Without a backup password the
 app uses the fixed dummy string "SmartSwitchMobile" (key = SHA-256 of it, first 16
-bytes); the key is verified on SmartSwitchBackup.bk before use. Password-protected
-mobile backups derive the dummy from the password – not supported; they are mirrored
-without decryption (plain parts only) and the encrypted categories are reported.
+bytes); the key is verified on SmartSwitchBackup.bk before use. With a backup password
+the info file is SmartSwitchBackup.enc and the dummy is derived from the password:
+dummy = HEX(PBKDF2-HMAC-SHA1(password, "SmartSwitchMobile", 1000 rounds, 32 bytes)) in
+upper case, file key = SHA-256(dummy)[:16] – same file layout. The password is verified
+on SmartSwitchBackup.enc. Without the right password such a backup is mirrored without
+decryption (plain parts only) and the encrypted categories are reported.
 
 Times are converted to local time strings like the rest of the backup importer.
 """
@@ -48,7 +51,10 @@ from typing import Callable, Optional
 
 MARKER = "backupHistoryInfo.xml"
 # Root markers of backups made by the mobile app (SD card / USB storage)
-MOBILE_MARKERS = ("smartswitchbackupinf.bk", "smartswitchbackupinfo.bk", "smartswitchbackup.bk")
+MOBILE_MARKERS = ("smartswitchbackupinf.bk", "smartswitchbackupinfo.bk", "smartswitchbackup.bk",
+                  "smartswitchbackup.enc")
+# Encrypted device / category info: .bk without a backup password, .enc with one
+_MOBILE_INFO_FILES = ("smartswitchbackup.bk", "smartswitchbackup.enc")
 # Dummy the mobile app uses for storage (SD / USB) backups made without a password
 _MOBILE_DUMMY = "SmartSwitchMobile"
 # App packages of a mobile backup (huge, not needed for the analysis) – only listed
@@ -201,19 +207,50 @@ def _decrypt_json(key: bytes, data: bytes):
         return None
 
 
-def mobile_key(root: Path) -> Optional[bytes]:
-    """File key of a mobile-app backup made without a password, verified on
-    SmartSwitchBackup.bk (must decrypt to JSON). None if it does not fit (password set)."""
-    key = hashlib.sha256(_MOBILE_DUMMY.encode("utf-8")).digest()[:16]
-    bk = _mobile_file(root, "smartswitchbackup.bk")
-    if bk is None:
+def mobile_password_dummy(password: str) -> str:
+    """Dummy of a mobile-app backup protected with a password: the app's
+    PEncryptionManager.getEncryptedKey(password, "SmartSwitchMobile") – PBKDF2-HMAC-SHA1,
+    1000 rounds, 256 bits, as upper-case hex."""
+    raw = hashlib.pbkdf2_hmac("sha1", password.encode("utf-8"), _MOBILE_DUMMY.encode("utf-8"),
+                              1000, 32)
+    return raw.hex().upper()
+
+
+def _mobile_info_file(root: Path) -> Optional[Path]:
+    for name in _MOBILE_INFO_FILES:
+        p = _mobile_file(root, name)
+        if p is not None:
+            return p
+    return None
+
+
+def mobile_key(root: Path, password: str = "") -> Optional[bytes]:
+    """File key of a mobile-app backup, verified on SmartSwitchBackup.bk / .enc (must
+    decrypt to JSON): the fixed key of backups without a password, else the key derived
+    from *password*. None if neither fits (password missing or wrong)."""
+    info = _mobile_info_file(root)
+    if info is None:
         return None
     try:
-        with open(bk, "rb") as f:
+        with open(info, "rb") as f:
             data = f.read(_MAX_DECRYPT)
     except OSError:
         return None
-    return key if isinstance(_decrypt_json(key, data), dict) else None
+    dummies = [_MOBILE_DUMMY]
+    if password:
+        dummies.insert(0, mobile_password_dummy(password))
+    for dummy in dummies:
+        key = hashlib.sha256(dummy.encode("utf-8")).digest()[:16]
+        if isinstance(_decrypt_json(key, data), dict):
+            return key
+    return None
+
+
+def mobile_needs_password(root: Path) -> bool:
+    """True for a mobile-app backup whose files the fixed key does not open
+    (made with a backup password)."""
+    return is_mobile_root(root) and _mobile_info_file(root) is not None and \
+        mobile_key(root) is None
 
 
 def mobile_backup_info(root: Path, key: Optional[bytes] = None) -> dict:
@@ -234,7 +271,7 @@ def mobile_backup_info(root: Path, key: Optional[bytes] = None) -> dict:
             if "date" in info:
                 info["date"] = _ts(info["date"]) or info["date"]
             break
-    bk = _mobile_file(root, "smartswitchbackup.bk")
+    bk = _mobile_info_file(root)
     if key is not None and bk is not None:
         try:
             data = _decrypt_json(key, bk.read_bytes())
@@ -270,11 +307,12 @@ def read_dummy(root: Path) -> str:
     return vals[0] if len(vals) == 1 else ""
 
 
-def backup_info(root: Path) -> dict:
+def backup_info(root: Path, password: str = "") -> dict:
     """Device / backup details from backupHistoryInfo.xml (best effort, flat text elements)
-    or, for mobile-app backups, from SmartSwitchBackupInf.bk."""
+    or, for mobile-app backups, from SmartSwitchBackupInf.bk (+ the encrypted info file
+    when the key – with *password* if the backup has one – fits)."""
     if is_mobile_root(root):
-        return mobile_backup_info(root, mobile_key(root))
+        return mobile_backup_info(root, mobile_key(root, password))
     info: dict = {}
     xml = next((root / f for f in os.listdir(root) if f.lower() == MARKER.lower()), None)
     if xml is None:
@@ -306,7 +344,7 @@ class _Stats(dict):
 
 def decrypt_backup(root: Path, out_dir: Path, log: Callable[[str], None] = lambda m: None,
                    stopped: Callable[[], bool] = lambda: False,
-                   copy_media: bool = False) -> dict:
+                   copy_media: bool = False, password: str = "") -> dict:
     """Write a readable mirror of the backup *root* into *out_dir*.
 
     Encrypted files are decrypted, ZIP wrappers unpacked into '<name>.unzipped/'.
@@ -325,7 +363,7 @@ def decrypt_backup(root: Path, out_dir: Path, log: Callable[[str], None] = lambd
     if dummy:
         key = session_key_from_dummy(dummy)
     elif mobile:
-        key = mobile_key(root)
+        key = mobile_key(root, password)
     else:
         raise SmartSwitchError("no Dummy in backupHistoryInfo.xml")
     out_dir.mkdir(parents=True, exist_ok=True)

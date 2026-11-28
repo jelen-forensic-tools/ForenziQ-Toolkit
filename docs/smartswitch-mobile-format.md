@@ -18,6 +18,7 @@ SmartSwitchBackup/
     ├── SmartSwitchBackupInf.bk_backup copy of the above
     ├── SmartSwitchBackup.bk           encrypted JSON: IMEI, model, OS / One UI version,
     │                                  accounts, per-category sizes, results, app list…
+    │                                  (named SmartSwitchBackup.enc when the backup has a password)
     ├── PathMap.json                   "sNNN" → folder on the phone (used by the manifests)
     ├── .nomedia
     └── <CATEGORY>/                    one folder per category (CONTACT, CALLLOG, PHOTO…)
@@ -37,10 +38,17 @@ do not treat it as the true acquisition time.
 * Key without a backup password: the app uses the fixed dummy string
   **`SmartSwitchMobile`**; key = **SHA-256("SmartSwitchMobile")[:16]**
   (`MainDataModel.getDummy()` for storage service types, no "zip code" set).
-* With a backup password the dummy is derived from the password
-  (`PEncryptionManager.getEncryptedKey(password, "SmartSwitchMobile")`) – not supported
-  by ForenziQ yet; such backups are read without decryption (plain parts only).
-* ForenziQ verifies the key on `SmartSwitchBackup.bk` (must decrypt to JSON).
+* With a backup password the info file is `SmartSwitchBackup.enc` instead of
+  `SmartSwitchBackup.bk` and the dummy is derived from the password
+  (`PEncryptionManager.getEncryptedKey(password, "SmartSwitchMobile")`):
+  **dummy = HEX(PBKDF2-HMAC-SHA1(password, "SmartSwitchMobile", 1000 rounds, 32 bytes))**
+  in upper case; key = SHA-256(dummy)[:16]; the file layout is the same.
+  (`Encrypt.decryptStream`: security levels 1 and 2 use this SHA-256 key; level 3 – not
+  seen in storage backups – puts a 16-byte salt after the IV and uses
+  PBKDF2-HMAC-SHA1(dummy, salt, 1000, 256 bits).)
+* ForenziQ verifies the key on `SmartSwitchBackup.bk` / `.enc` (must decrypt to JSON); a
+  password-protected backup asks for the password. Without it, only the plain parts are
+  read (on request).
 * What is encrypted: `SmartSwitchBackup.bk`, `*.bk` / `*.enc` files and most **members**
   of the category ZIPs. The category ZIPs themselves are plain. Nesting is common
   (encrypted ZIP inside a plain ZIP, encrypted members inside it).

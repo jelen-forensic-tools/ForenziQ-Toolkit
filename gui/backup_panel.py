@@ -74,6 +74,9 @@ class BackupImportPanel(ctk.CTkFrame):
         self._export_vars: dict[str, ctk.BooleanVar] = {
             k: ctk.BooleanVar(value=False) for k in EXPORT_FORMATS}
         self._android_var = ctk.BooleanVar(value=False)
+        # encrypted backup: password asked for / user chose to read only the plain parts
+        self._needs_password = False
+        self._skip_password = False
         self._running = False
         self._importer: BackupImporter | None = None
         self._module_vars: dict[str, ctk.BooleanVar] = {
@@ -252,10 +255,14 @@ class BackupImportPanel(ctk.CTkFrame):
         tmp = BackupImporter(path, "", "auto")
         detected = tmp.detect_format()
         self._detected_fmt = detected
-        # Encrypted Android / MIUI backup → ask for the backup password
+        # Encrypted backup (Smart Switch with a password, Android / MIUI) → ask for the
+        # backup password right away; the field stays visible to correct it later
         self._password_entry.delete(0, "end")
-        if tmp.needs_password():
+        self._skip_password = False
+        self._needs_password = tmp.needs_password()
+        if self._needs_password:
             self._password_entry.pack(side="left", padx=(12, 0))
+            self.after(150, self._prompt_password)
         else:
             self._password_entry.pack_forget()
         if detected and detected != "unknown" and not format_available(detected):
@@ -290,6 +297,15 @@ class BackupImportPanel(ctk.CTkFrame):
                 text_color=RED)
             return
 
+        # an encrypted backup needs its password before anything is written
+        if getattr(self, "_needs_password", False):
+            ok = BackupImporter(self._backup_path, "", "auto").check_password(
+                self._password_entry.get())
+            if (not self._password_entry.get() and not self._skip_password) or ok is False:
+                if not self._prompt_password(wrong=bool(self._password_entry.get())):
+                    self._status_bar.configure(text=t("bkp.err_need_password"), text_color=RED)
+                    return
+
         selected = [k for k, v in self._module_vars.items() if v.get()]
         if not selected:
             self._status_bar.configure(
@@ -322,7 +338,8 @@ class BackupImportPanel(ctk.CTkFrame):
         self._importer = BackupImporter(
             self._backup_path, self._output_dir, fmt, password=self._password_entry.get(),
             export_formats=[k for k, v in self._export_vars.items() if v.get()],
-            android_structure=self._android_var.get())
+            android_structure=self._android_var.get(),
+            allow_no_password=self._skip_password)
         self._importer.run(
             modules=selected,
             log=self._log_append_ts,
@@ -348,7 +365,71 @@ class BackupImportPanel(ctk.CTkFrame):
             )
             if success and self._on_finished and self._output_dir:
                 self._on_finished(self._output_dir)
+            # the password could only be checked during the import (e.g. a ZIP archive)
+            if not success and msg in (t("bkp.err_need_password"), t("bkp.err_wrong_password")):
+                self._needs_password = True
+                self._password_entry.pack(side="left", padx=(12, 0))
+                if self._prompt_password(wrong=msg == t("bkp.err_wrong_password")):
+                    self._run_import()
         self.after(0, _update)
+
+    def _prompt_password(self, wrong: bool = False) -> bool:
+        """Modal dialog asking for the backup password. The password is checked against
+        the backup when that is possible before the import; a wrong one is asked again.
+        True when a password was entered (and fits) or the user chose to go on without it
+        (only the unencrypted parts are read), False when cancelled."""
+        checker = BackupImporter(self._backup_path, "", "auto")
+        dlg = ctk.CTkToplevel(self)
+        dlg.title(t("bkp.pw_title"))
+        dlg.geometry("520x240")
+        dlg.resizable(False, False)
+        dlg.transient(self.winfo_toplevel())
+        dlg.grab_set()
+        ctk.CTkLabel(dlg, text="🔒  " + t("bkp.pw_title"), font=th.f_title(),
+                     anchor="w").pack(fill="x", padx=20, pady=(18, 4))
+        ctk.CTkLabel(dlg, text=t("bkp.pw_prompt"), font=th.f_body(), wraplength=420,
+                     justify="left", anchor="w").pack(fill="x", padx=20)
+        entry = ctk.CTkEntry(dlg, show="•", height=th.BTN_H, fg_color=th.BG_INPUT,
+                             border_color=th.BORDER, font=th.f_body(),
+                             placeholder_text=t("bkp.password"))
+        entry.pack(fill="x", padx=20, pady=(12, 2))
+        msg = ctk.CTkLabel(dlg, text=t("bkp.pw_wrong") if wrong else "", font=th.f_small(),
+                           text_color=RED, anchor="w")
+        msg.pack(fill="x", padx=20)
+        result = {"ok": False}
+
+        def _ok(_e=None):
+            pw = entry.get()
+            if not pw:
+                return
+            if checker.check_password(pw) is False:
+                msg.configure(text=t("bkp.pw_wrong"))
+                entry.select_range(0, "end")
+                return
+            self._password_entry.delete(0, "end")
+            self._password_entry.insert(0, pw)
+            self._status_bar.configure(text="🔑 " + t("bkp.pw_ok_status"), text_color=GREEN)
+            self._skip_password = False
+            result["ok"] = True
+            dlg.destroy()
+
+        def _skip():
+            self._password_entry.delete(0, "end")
+            self._skip_password = True
+            self._status_bar.configure(text="⚠ " + t("bkp.pw_skip_status"), text_color=ORANGE)
+            result["ok"] = True
+            dlg.destroy()
+
+        row = ctk.CTkFrame(dlg, fg_color="transparent")
+        row.pack(fill="x", padx=20, pady=(10, 16))
+        th.pack_row(th.primary_button(row, t("bkp.pw_ok"), _ok, width=110),
+                    th.secondary_button(row, t("bkp.pw_skip"), _skip, width=190),
+                    th.secondary_button(row, t("bkp.pw_cancel"), dlg.destroy, width=90))
+        entry.bind("<Return>", _ok)
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        dlg.after(50, entry.focus_set)
+        self.wait_window(dlg)
+        return result["ok"]
 
     # ── Log helpers ──────────────────────────────────────────────────────────
 

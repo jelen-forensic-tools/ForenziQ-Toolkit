@@ -124,6 +124,7 @@ index are written only to the output folder you choose.
 - Nokia S30+: Spreadtrum SC6531E (MOCOR) only.
 - Backup import: only Samsung Smart Switch backups for now; the other formats (ADB, MIUI, Takeout,
   Huawei, OPPO, …) are shown as "not available yet". Smart Switch backups protected with a
+  password made by the phone app are decrypted with the password; PC / Mac backups with a
   password/PIN: only their unencrypted parts are read. Samsung Health data are encrypted with a key
   kept on the phone and cannot be read; handwriting in Samsung Notes is not converted to text.
 

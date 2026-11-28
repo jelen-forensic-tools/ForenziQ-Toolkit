@@ -400,7 +400,8 @@ def _safe_query(conn: sqlite3.Connection, sql: str, params=()) -> list:
 
 class BackupImporter:
     def __init__(self, backup_path: str, output_dir: str, fmt: str = "auto",
-                 password: str = "", export_formats=(), android_structure: bool = False):
+                 password: str = "", export_formats=(), android_structure: bool = False,
+                 allow_no_password: bool = False):
         self.backup_path = Path(backup_path)
         self.output_dir = Path(output_dir)
         # extra copies of the JSON tables (csv / xlsx / html), see core.export_formats
@@ -408,7 +409,10 @@ class BackupImporter:
         # also lay the files out like on the phone (output/android_fs/...)
         self.android_structure = bool(android_structure)
         self.fmt = fmt
-        self.password = password          # for encrypted Android / MIUI backups
+        self.password = password          # for encrypted Android / MIUI / Smart Switch backups
+        # Smart Switch backup with a password but none given: read only its plain parts
+        # (otherwise the import stops and asks for the password)
+        self.allow_no_password = allow_no_password
         self._tmp: str | None = None
         self._extracted_root: Path | None = None
         self._extra_roots: list[Path] = []   # e.g. unwrapped MIUI .bak contents
@@ -424,12 +428,23 @@ class BackupImporter:
     def _stopped(self) -> bool:
         return self._stop_event.is_set()
 
+    def _ss_password_roots(self) -> list:
+        """Smart Switch backup roots in the chosen folder that need a backup password."""
+        from core import smartswitch as ss
+        p = self.backup_path
+        if not p.is_dir():
+            return []
+        return [r for r in ss.find_roots(p) if ss.mobile_needs_password(r)]
+
     def needs_password(self) -> bool:
-        """True if the backup is an encrypted Android/MIUI backup (password required)."""
+        """True if the backup is encrypted with a password: Android/MIUI backup or a
+        Smart Switch backup made with a backup password."""
         p = self.backup_path
         try:
             if p.is_file():
                 return ab_is_encrypted(p)
+            if self._ss_password_roots():
+                return True
             if p.is_dir():
                 # MIUI AllBackup folder: all per-app .bak files share the password
                 for bak in p.rglob("*.bak"):
@@ -437,6 +452,18 @@ class BackupImporter:
         except OSError:
             pass
         return False
+
+    def check_password(self, password: str) -> Optional[bool]:
+        """Whether *password* opens the Smart Switch backup(s) of the chosen folder;
+        None when it cannot be checked before the import (other formats, archives)."""
+        from core import smartswitch as ss
+        try:
+            roots = self._ss_password_roots()
+        except OSError:
+            return None
+        if not roots:
+            return None
+        return all(ss.mobile_key(r, password) is not None for r in roots)
 
     # ── Format detection ──────────────────────────────────────────────────────
 
@@ -577,21 +604,34 @@ class BackupImporter:
         roots = ss.find_roots(self._extracted_root) if self._extracted_root else []
         if not roots:
             return
+        # a backup made with a password: never mirror it half-decrypted without asking
+        for root in roots:
+            if ss.mobile_needs_password(root):
+                if not self.password:
+                    if self.allow_no_password:
+                        continue
+                    raise AbPasswordRequired()
+                if ss.mobile_key(root, self.password) is None:
+                    raise AbWrongPassword()
         base = self.output_dir / "smartswitch_decrypted"
         decrypted: list[Path] = []
         for i, root in enumerate(roots):
             dest = base / (root.name if len(roots) == 1 else f"{i + 1}_{root.name}")
             log(t("bkp.log_ss_decrypt").format(p=root))
             try:
-                st = ss.decrypt_backup(root, dest, log, stopped=self._stopped)
+                st = ss.decrypt_backup(root, dest, log, stopped=self._stopped,
+                                       password=self.password)
             except ss.SmartSwitchError as e:
                 log("  ✗ " + t("bkp.log_ss_unsupported").format(e=e))
                 continue
             except Exception as e:
                 log(f"  ✗ {e}")
                 continue
-            info = ss.backup_info(root)
+            info = ss.backup_info(root, self.password)
             info["decrypted_to"] = str(dest)
+            if self.password and ss.is_mobile_root(root) and ss.mobile_needs_password(root):
+                info["password_protected"] = True
+                log("  🔑 " + t("bkp.log_ss_password"))
             info["stats"] = {k: v for k, v in st.items() if not isinstance(v, (list, dict))}
             self._ss_category_stats[str(root)] = st.get("per_category", {})
             info["undecoded_files"] = st.get("undecoded_files", [])[:200]

@@ -125,9 +125,10 @@ def test_mobile_backup_decrypted(tmp_path):
 
 
 def test_mobile_backup_with_password_plain_parts_only(tmp_path):
-    src = ss_builder.build_mobile(str(tmp_path), password=True)
+    """Password unknown and the user chose to go on without it: only plain parts."""
+    src = ss_builder.build_mobile(str(tmp_path), password="tajne123")
     out = tmp_path / "out"
-    _imp, logs, res = _import(src, out)
+    _imp, logs, res = _import_opts(src, out, list(IMPORT_MODULES), allow_no_password=True)
     assert res["ok"], logs
 
     assert [m["type"] for m in _load(out, "sms.json")] == ["incoming", "outgoing", "incoming"]
@@ -351,3 +352,37 @@ def test_import_always_reports_done(tmp_path, monkeypatch):
     _imp, logs, res = _import(src, tmp_path / "out", ["bkp_calls"])
     assert res == {"ok": False, "msg": "boom"}
     assert not (tmp_path / "out" / "TEMP").exists()
+
+
+def test_mobile_backup_password_detected_and_checked(tmp_path):
+    from core.i18n import t
+    src = ss_builder.build_mobile(str(tmp_path), password="tajne123")
+    imp = BackupImporter(str(src), "")
+    assert imp.needs_password()
+    assert imp.check_password("spatne") is False and imp.check_password("tajne123") is True
+    assert not BackupImporter(ss_builder.build_mobile(str(tmp_path / "plain")), "").needs_password()
+
+    _imp, logs, res = _import(src, tmp_path / "o1", ["bkp_calls"])           # no password
+    assert res == {"ok": False, "msg": t("bkp.err_need_password")}
+    _imp, logs, res = _import_opts(src, tmp_path / "o2", ["bkp_calls"], password="spatne")
+    assert res == {"ok": False, "msg": t("bkp.err_wrong_password")}
+    assert not (tmp_path / "o2" / "smartswitch_decrypted").exists()
+
+
+def test_mobile_backup_with_password_decrypted(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path), password="tajne123")
+    out = tmp_path / "out"
+    _imp, logs, res = _import_opts(src, out, list(IMPORT_MODULES), password="tajne123")
+    assert res["ok"], logs
+    assert _load(out, "call_logs.json") and _load(out, "contacts.json")
+    assert _load(out, "notes.json")[0]["title"]
+    assert _load(out, "samsung_app_usage.json")
+    info = next(iter(_load(out, "import_summary.json")["smartswitch"].values()))
+    assert info["password_protected"] and info["IMEI"] == "000000000000000"
+    assert "encrypted_categories" not in info
+
+
+def test_mobile_password_dummy_format():
+    d = ss.mobile_password_dummy("tajne123")
+    assert len(d) == 64 and d == d.upper() and int(d, 16) >= 0
+    assert d != ss.mobile_password_dummy("tajne124")

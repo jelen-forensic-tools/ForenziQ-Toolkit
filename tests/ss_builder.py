@@ -141,14 +141,19 @@ def enc_with(key: bytes, data: bytes) -> bytes:
     return iv + e.update(data + bytes([n]) * n) + e.finalize()
 
 
-def build_mobile(base: str, password: bool = False) -> str:
+def build_mobile(base: str, password: str = "") -> str:
     """Create <base>/SmartSwitchBackup/1767348000000 laid out like a backup of the Smart
     Switch MOBILE app (SD card / USB): plain JSON info, encrypted SmartSwitchBackup.bk,
     plain category ZIPs with encrypted members (some stored with a leading '/'), Google
     Messages SQLite without an extension, Wi-Fi text config in plain form, app packages.
-    Without *password* the files use the fixed mobile key; with it a random key (stands
-    for a password-derived one). Returns the SmartSwitchBackup folder."""
-    key = os.urandom(16) if password else MOBILE_KEY
+    Without *password* the files use the fixed mobile key; with one the key derived from
+    it (like the app) and the info file is SmartSwitchBackup.enc. Returns the
+    SmartSwitchBackup folder."""
+    if password:
+        from core.smartswitch import mobile_password_dummy
+        key = hashlib.sha256(mobile_password_dummy(password).encode()).digest()[:16]
+    else:
+        key = MOBILE_KEY
     root = os.path.join(base, "SmartSwitchBackup", "1767348000000")
     os.makedirs(root)
 
@@ -160,7 +165,7 @@ def build_mobile(base: str, password: bool = False) -> str:
 
     put("SmartSwitchBackupInf.bk", json.dumps({"device_name": "SM-A536B", "display_name": "Test A53",
                                                "date": "1767348000000", "size": 12345}).encode())
-    put("SmartSwitchBackup.bk", enc_with(key, json.dumps({
+    put("SmartSwitchBackup.enc" if password else "SmartSwitchBackup.bk", enc_with(key, json.dumps({
         "IMEI": "000000000000000", "ModelName": "SM-A536B", "OsVer": "14", "Dummy": "x",
         "AccountInfos": {"Accounts": [{"Type": "com.google", "Name": "test@example.com"}]},
         "IsApp": [{"Name": "CONTACT"}]}).encode()))

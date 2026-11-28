@@ -124,7 +124,7 @@ hledání se zapisují jen do výstupní složky, kterou zvolíte.
 - Nokia S30+: pouze Spreadtrum SC6531E (MOCOR).
 - Import záloh: zatím jen zálohy Samsung Smart Switch; ostatní formáty (ADB, MIUI, Takeout, Huawei,
   OPPO, …) jsou označené jako „zatím nedostupné“. U záloh Smart Switch chráněných heslem/PINem se
-  načtou jen nešifrované části. Data Samsung Health jsou šifrovaná klíčem uloženým v telefonu a přečíst
+  načtou jen nešifrované části (zálohy z aplikace v telefonu s heslem se heslem dešifrují). Data Samsung Health jsou šifrovaná klíčem uloženým v telefonu a přečíst
   nejdou; ručně psaný text v Samsung Notes se na text nepřevádí.
 
 ---
