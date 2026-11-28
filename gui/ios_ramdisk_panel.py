@@ -175,11 +175,10 @@ class iOSRamdiskPanel(ctk.CTkFrame):
             self._status_bar.configure(text=t("ios_bkp.err_no_modules"), text_color=RED)
             return
         if not self._output_dir:
-            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            self._output_dir = os.path.join(
-                os.path.expanduser("~"), "Documents", f"ForenziQ_Ramdisk_{ts}")
-            short = "…" + self._output_dir[-55:] if len(self._output_dir) > 58 else self._output_dir
-            self._output_label.configure(text=short, text_color=WHITE)
+            self._pick_output()
+        if not self._output_dir:
+            self._status_bar.configure(text=t("bkp.err_no_output"), text_color=RED)
+            return
 
         self._running = True
         self._btn_run.configure(state="disabled", text=t("ext.running"))

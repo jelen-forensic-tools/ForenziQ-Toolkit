@@ -13,7 +13,9 @@ from PIL import Image
 from core.i18n import t
 from .iconset import module_icon
 from . import theme as th
-from core.backup_importer import BackupImporter, BACKUP_FORMATS, IMPORT_MODULES, _fmt_label, _mod_label
+from core.backup_importer import (BackupImporter, BACKUP_FORMATS, IMPORT_MODULES, _fmt_label,
+                                  _mod_label, format_available)
+from core.export_formats import EXPORT_FORMATS
 
 ACCENT      = "#00d4ff"
 BG_CARD     = "#16213e"
@@ -36,6 +38,7 @@ MOD_ICON_KEYS = {
     "bkp_contacts": "contacts", "bkp_sms": "sms", "bkp_calls": "call_logs",
     "bkp_media": "media", "bkp_wifi": "wifi", "bkp_calendar": "calendar",
     "bkp_browser": "browser", "bkp_notes": "notes", "bkp_apps": "apps",
+    "bkp_activity": "app_usage",
 }
 
 FORMAT_META: dict[str, tuple[str, str, str]] = {
@@ -62,6 +65,11 @@ class BackupImportPanel(ctk.CTkFrame):
         self._fmt_btns: dict[str, ctk.CTkFrame] = {}
         self._backup_path: str = ""
         self._output_dir: str = ""
+        self._last_output_base: str = ""
+        # extra export formats (JSON is always written) and the Android layout option
+        self._export_vars: dict[str, ctk.BooleanVar] = {
+            k: ctk.BooleanVar(value=False) for k in EXPORT_FORMATS}
+        self._android_var = ctk.BooleanVar(value=False)
         self._running = False
         self._importer: BackupImporter | None = None
         self._module_vars: dict[str, ctk.BooleanVar] = {
@@ -148,8 +156,11 @@ class BackupImportPanel(ctk.CTkFrame):
         self._modules.add_section(t("bkp.format_title"))
         for fmt_key in BACKUP_FORMATS:
             icon, sub_key, _ = FORMAT_META.get(fmt_key, ("📦", "", ACCENT))
+            avail = format_available(fmt_key)
             frame = self._format_btn(right, row=self._modules.next_row(), icon=icon,
-                                     title=_fmt_label(fmt_key), sub=t(sub_key), value=fmt_key)
+                                     title=_fmt_label(fmt_key),
+                                     sub=t(sub_key) if avail else t("bkp.fmt_unavailable"),
+                                     value=fmt_key, enabled=avail)
             self._fmt_btns[fmt_key] = frame
 
         self._modules.add_section(t("ui.modules"), all_text=t("ui.all"),
@@ -159,12 +170,19 @@ class BackupImportPanel(ctk.CTkFrame):
                               image=module_icon(MOD_ICON_KEYS.get(key, key), size=30),
                               emoji="📁")
 
-    def _format_btn(self, parent, row, icon, title, sub, value) -> ctk.CTkFrame:
+        self._modules.add_section(t("bkp.export_title"), desc=t("bkp.export_desc"))
+        for key, emoji in (("csv", "📄"), ("xlsx", "📊"), ("html", "🌐")):
+            self._modules.add(f"exp_{key}", t(f"bkp.export_{key}"), self._export_vars[key],
+                              emoji=emoji, in_all=False)
+        self._modules.add("android_fs", t("bkp.android_opt"), self._android_var,
+                          desc=t("bkp.android_desc"), emoji="📱", in_all=False)
+
+    def _format_btn(self, parent, row, icon, title, sub, value, enabled=True) -> ctk.CTkFrame:
         is_sel = self._selected_fmt.get() == value
         frame = ctk.CTkFrame(
             parent, fg_color=SEL_BG if is_sel else BG_CARD,
             border_width=1, border_color=ACCENT if is_sel else BG_CARD,
-            corner_radius=th.RADIUS_ITEM, cursor="hand2",
+            corner_radius=th.RADIUS_ITEM, cursor="hand2" if enabled else "arrow",
         )
         frame.grid(row=row, column=0, padx=4, pady=3, sticky="ew")
         frame.grid_columnconfigure(1, weight=1)
@@ -176,11 +194,15 @@ class BackupImportPanel(ctk.CTkFrame):
         else:
             ctk.CTkLabel(frame, text=icon, font=ctk.CTkFont(size=20), width=36).grid(
                 row=0, column=0, rowspan=2, padx=(12, 8), pady=10)
-        ctk.CTkLabel(frame, text=title, font=th.f_bold(), text_color=WHITE,
+        ctk.CTkLabel(frame, text=title, font=th.f_bold(),
+                     text_color=WHITE if enabled else TEXT_MUTED,
                      anchor="w").grid(row=0, column=1, sticky="w", pady=(10, 0), padx=(0, 8))
-        ctk.CTkLabel(frame, text=sub, font=th.f_small(), text_color=TEXT_MUTED,
+        ctk.CTkLabel(frame, text=sub, font=th.f_small(),
+                     text_color=TEXT_MUTED if enabled else ORANGE,
                      anchor="w").grid(row=1, column=1, sticky="w", pady=(0, 10), padx=(0, 8))
 
+        if not enabled:                      # "not available yet" – cannot be selected
+            return frame
         for w in frame.winfo_children():
             w.bind("<Button-1>", lambda e, v=value: self._select_format(v))
         frame.bind("<Button-1>", lambda e, v=value: self._select_format(v))
@@ -232,7 +254,12 @@ class BackupImportPanel(ctk.CTkFrame):
             self._password_entry.pack(side="left", padx=(12, 0))
         else:
             self._password_entry.pack_forget()
-        if detected and detected != "unknown":
+        if detected and detected != "unknown" and not format_available(detected):
+            self._detected_badge.configure(
+                text=f"{name}  →  {_fmt_label(detected)}  ({t('bkp.fmt_unavailable')})",
+                text_color=ORANGE,
+            )
+        elif detected and detected != "unknown":
             self._detected_badge.configure(
                 text=f"{name}  →  {_fmt_label(detected)}",
                 text_color=ACCENT,
@@ -240,18 +267,23 @@ class BackupImportPanel(ctk.CTkFrame):
         else:
             self._detected_badge.configure(text=name, text_color=TEXT_MUTED)
 
-        # Always pick a fresh default output directory (chosen automatically)
-        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        self._output_dir = os.path.join(
-            os.path.expanduser("~"), "Documents",
-            f"ForenziQ_Import_{p.stem}_{ts}",
-        )
+        # the output folder is chosen by the user when the import starts
+        self._output_dir = ""
 
     def _run_import(self):
         if not self._backup_path:
             self._status_bar.configure(
                 text=t("bkp.err_no_source"), text_color=RED
             )
+            return
+
+        detected = getattr(self, "_detected_fmt", "") or ""
+        if self._selected_fmt.get() == "auto" and not format_available(detected):
+            self._status_bar.configure(
+                text=t("bkp.err_fmt_unavailable").format(
+                    fmt=_fmt_label(detected) if detected and detected != "unknown"
+                    else t("bkp.fmt_unknown")),
+                text_color=RED)
             return
 
         selected = [k for k, v in self._module_vars.items() if v.get()]
@@ -261,11 +293,20 @@ class BackupImportPanel(ctk.CTkFrame):
             )
             return
 
-        if not self._output_dir:
+        # The user always chooses where the data go (never Documents / temp by default);
+        # every import gets its own sub-folder there.
+        base = filedialog.askdirectory(title=t("bkp.pick_output_title"),
+                                       initialdir=self._last_output_base or None,
+                                       mustexist=True)
+        if not base:
             self._status_bar.configure(
                 text=t("bkp.err_no_output"), text_color=RED
             )
             return
+        self._last_output_base = base
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        stem = Path(self._backup_path).stem or "backup"
+        self._output_dir = os.path.join(base, f"ForenziQ_Import_{stem}_{ts}")
 
         self._running = True
         self._btn_run.configure(state="disabled", text=t("bkp.running"))
@@ -274,8 +315,10 @@ class BackupImportPanel(ctk.CTkFrame):
         self._log_clear()
 
         fmt = self._selected_fmt.get()
-        self._importer = BackupImporter(self._backup_path, self._output_dir, fmt,
-                                        password=self._password_entry.get())
+        self._importer = BackupImporter(
+            self._backup_path, self._output_dir, fmt, password=self._password_entry.get(),
+            export_formats=[k for k, v in self._export_vars.items() if v.get()],
+            android_structure=self._android_var.get())
         self._importer.run(
             modules=selected,
             log=self._log_append_ts,

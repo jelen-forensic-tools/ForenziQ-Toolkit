@@ -157,10 +157,6 @@ class S30Panel(ctk.CTkFrame):
         self._dump_path = path
         label = path if len(path) <= 60 else "…" + path[-57:]
         self._path_label.configure(text=label, text_color=WHITE)
-        if not self._output_dir:
-            self._output_dir = os.path.join(os.path.expanduser("~"), "Documents", "ForenziQ_S30")
-            short = self._output_dir if len(self._output_dir) <= 58 else "…" + self._output_dir[-55:]
-            self._output_label.configure(text=short, text_color=TEXT_MUTED)
 
     def _pick_output(self):
         path = filedialog.askdirectory(title=t("bkp.pick_output_title"))
@@ -180,6 +176,8 @@ class S30Panel(ctk.CTkFrame):
         if not any(opts[k] for k, *_ in DATA_OPTIONS):
             self._status_bar.configure(text=t("s30.err_no_modules"), text_color=RED)
             return
+        if not self._output_dir:
+            self._pick_output()
         if not self._output_dir:
             self._status_bar.configure(text=t("bkp.err_no_output"), text_color=RED)
             return

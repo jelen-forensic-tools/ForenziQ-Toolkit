@@ -17,8 +17,11 @@
   Wi-Fi networks, accounts, browser history, the full `/sdcard` tree, EXIF/GPS, file hashes; root modules
   for deleted data, WhatsApp and Viber
 - **Android physical dumps** – raw / GPT / sparse images, read-only ext4 and F2FS parsers (no mounting)
-- **Android backups** – ADB `.ab` and Xiaomi MIUI backups (**incl. password-encrypted**), Google Takeout;
-  format auto-detection for Samsung, Huawei, OPPO/realme, Vivo, Motorola, LG, Sony and OnePlus backups
+- **Samsung Smart Switch backups** (PC / Mac and the phone app's SD card / USB backups) – decrypted:
+  contacts, calls, messages, Wi-Fi, apps, Samsung Notes, photos / videos / files with original paths,
+  device activity logs (app usage, Bluetooth, places, visited pages, clipboard…), a full inventory of
+  the backup; export also to CSV / Excel / HTML and optionally in the Android folder structure
+  ([format notes](docs/smartswitch-mobile-format.md)). Other backup formats: not available yet
   (see [limitations](#status-and-limitations))
 - **iOS** – live extraction (pymobiledevice3), iTunes/Finder backups **including encrypted backups**
   (WhatsApp, iMessage, …), SSH-ramdisk acquisition (checkm8)
@@ -118,9 +121,10 @@ index are written only to the output folder you choose.
 - Android dumps: ext4 and F2FS (FBE/FDE-encrypted user data is reported as unsupported; F2FS-compressed
   files are skipped). The F2FS reader was tested on synthetic images only.
 - Nokia S30+: Spreadtrum SC6531E (MOCOR) only.
-- Backup import: ADB `.ab` and Xiaomi MIUI backups (incl. encrypted), Google Takeout and Samsung
-  Smart Switch backups without a password are parsed; password/PIN protected Smart Switch backups and
-  Huawei HiSuite backups cannot be decrypted yet.
+- Backup import: only Samsung Smart Switch backups for now; the other formats (ADB, MIUI, Takeout,
+  Huawei, OPPO, …) are shown as "not available yet". Smart Switch backups protected with a
+  password/PIN: only their unencrypted parts are read. Samsung Health data are encrypted with a key
+  kept on the phone and cannot be read; handwriting in Samsung Notes is not converted to text.
 
 ---
 

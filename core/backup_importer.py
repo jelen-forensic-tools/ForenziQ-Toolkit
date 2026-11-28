@@ -2,7 +2,8 @@
 core/backup_importer.py – Import and extraction of data from mobile backups.
 
 Supported formats:
-  • Samsung Smart Switch (folder / .zip) – decrypted (core/smartswitch.py): contacts,
+  • Samsung Smart Switch (PC/Mac and mobile-app SD/USB backups; folder / .zip) –
+    decrypted (core/smartswitch.py): contacts,
     call log, Google Messages SMS/MMS/RCS, Wi-Fi, apps, Samsung Internet, media
   • Huawei HiSuite / Phone Clone (.hbk = ZIP / folder)
   • MIUI / Xiaomi Backup (.bak proprietary wrapper, AllBackup folder, ZIP)
@@ -22,7 +23,6 @@ import re
 import shutil
 import sqlite3
 import tarfile
-import tempfile
 import threading
 import xml.etree.ElementTree as ET
 import zipfile
@@ -50,6 +50,15 @@ BACKUP_FORMATS: dict[str, str] = {
     "lg":      "bkp.fmt_lg",
     "adb":     "bkp.fmt_adb",
 }
+
+# Formats that can be imported now. The parsers of the others stay in the code but are
+# switched off until they are verified on real backups (shown as "not available yet").
+AVAILABLE_FORMATS: frozenset = frozenset({"auto", "samsung"})
+
+
+def format_available(fmt_key: str) -> bool:
+    return fmt_key in AVAILABLE_FORMATS
+
 
 # OEM detection markers: substrings (lowercase) in archive/file names → format key.
 # Checked before the generic Samsung fallback; order within is specific→generic.
@@ -80,6 +89,7 @@ IMPORT_MODULES: dict[str, str] = {
     "bkp_browser":  "bkp.mod_browser",
     "bkp_notes":    "bkp.mod_notes",
     "bkp_apps":     "bkp.mod_apps",
+    "bkp_activity": "bkp.mod_activity",
 }
 
 
@@ -390,9 +400,13 @@ def _safe_query(conn: sqlite3.Connection, sql: str, params=()) -> list:
 
 class BackupImporter:
     def __init__(self, backup_path: str, output_dir: str, fmt: str = "auto",
-                 password: str = ""):
+                 password: str = "", export_formats=(), android_structure: bool = False):
         self.backup_path = Path(backup_path)
         self.output_dir = Path(output_dir)
+        # extra copies of the JSON tables (csv / xlsx / html), see core.export_formats
+        self.export_formats = tuple(export_formats or ())
+        # also lay the files out like on the phone (output/android_fs/...)
+        self.android_structure = bool(android_structure)
         self.fmt = fmt
         self.password = password          # for encrypted Android / MIUI backups
         self._tmp: str | None = None
@@ -400,6 +414,7 @@ class BackupImporter:
         self._extra_roots: list[Path] = []   # e.g. unwrapped MIUI .bak contents
         self._media_roots: list[Path] = []   # original Smart Switch roots (plain media)
         self.smartswitch_info: dict = {}
+        self._ss_category_stats: dict = {}     # backup root → per-category counters
         self.detected_format: str = ""
         self._stop_event = threading.Event()
 
@@ -461,6 +476,9 @@ class BackupImporter:
             return "samsung"
 
         if any(n.endswith("backuphistoryinfo.xml") for n in names):
+            return "samsung"
+        from core import smartswitch as ss
+        if any(n.rsplit("/", 1)[-1] in ss.MOBILE_MARKERS for n in names):
             return "samsung"
         if any("takeout/" in n for n in names):
             return "takeout"
@@ -574,10 +592,19 @@ class BackupImporter:
                 continue
             info = ss.backup_info(root)
             info["decrypted_to"] = str(dest)
-            info["stats"] = {k: v for k, v in st.items() if not isinstance(v, list)}
+            info["stats"] = {k: v for k, v in st.items() if not isinstance(v, (list, dict))}
+            self._ss_category_stats[str(root)] = st.get("per_category", {})
             info["undecoded_files"] = st.get("undecoded_files", [])[:200]
+            if st.get("error_files"):
+                info["error_files"] = st["error_files"][:200]
+                log("  ⚠ " + t("bkp.log_ss_errors").format(n=st.get("errors", 0)))
             self.smartswitch_info[str(root)] = info
-            if st.get("undecoded") and not st.get("decrypted"):
+            if st.get("no_key"):
+                cats = st.get("encrypted_categories", [])
+                info["encrypted_categories"] = cats
+                log("  ⚠ " + t("bkp.log_ss_mobile_nokey").format(
+                    cats=", ".join(cats) or "–"))
+            elif st.get("undecoded") and not st.get("decrypted"):
                 log("  ⚠ " + t("bkp.log_ss_nothing"))
             decrypted.append(dest)
             self._media_roots.append(root)
@@ -602,7 +629,8 @@ class BackupImporter:
                 self._unwrap_miui_baks(log)
             return True
 
-        self._tmp = tempfile.mkdtemp(prefix="forensiq_bkp_")
+        # intermediate files stay inside the user-chosen output folder (never system temp)
+        self._tmp = str(self._work_dir("extract"))
 
         try:
             if suffix == ".ab":
@@ -652,7 +680,7 @@ class BackupImporter:
         baks = self._find_files("*.bak")
         if not baks:
             return
-        unwrap_root = Path(tempfile.mkdtemp(prefix="forensiq_miui_"))
+        unwrap_root = self._work_dir("miui")
         self._extra_roots.append(unwrap_root)
         done = 0
         for bak in baks:
@@ -744,6 +772,15 @@ class BackupImporter:
             log(t("bkp.log_ab_err").format(e=e))
             return False
 
+    def _work_dir(self, name: str) -> Path:
+        """Empty working folder <output>/TEMP/<name> for intermediate files (removed by
+        cleanup); system temp folders are never used for case data."""
+        d = self.output_dir / "TEMP" / name
+        if d.exists():
+            shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
     def cleanup(self):
         if self._tmp and os.path.isdir(self._tmp):
             shutil.rmtree(self._tmp, ignore_errors=True)
@@ -752,6 +789,9 @@ class BackupImporter:
             shutil.rmtree(str(root), ignore_errors=True)
         self._extra_roots = []
         self._extracted_root = None
+        # the TEMP work folder holds only intermediate copies (archives, databases)
+        if str(self.output_dir) not in ("", "."):
+            shutil.rmtree(self.output_dir / "TEMP", ignore_errors=True)
 
     # ── File search ───────────────────────────────────────────────────────────
 
@@ -1289,12 +1329,16 @@ class BackupImporter:
 
     def _copy_media(self, log: Callable) -> int:
         media_dir = self.output_dir / "media_backup"
-        media_dir.mkdir(exist_ok=True)
         exts = {".jpg", ".jpeg", ".png", ".mp4", ".3gp", ".mov",
                 ".heic", ".gif", ".webp", ".bmp", ".avi", ".mkv"}
         count = 0
         if not self._extracted_root:
             return 0
+        from core import smartswitch as ss
+        mobile = [r for r in self._media_roots if ss.is_mobile_root(r)]
+        if mobile:
+            return self._copy_mobile_media(mobile, media_dir, log)
+        media_dir.mkdir(exist_ok=True)
         roots = [self._extracted_root] + self._media_roots
         for f in (x for r in roots for x in r.rglob("*")):
             if f.suffix.lower() in exts and f.is_file():
@@ -1309,6 +1353,62 @@ class BackupImporter:
                 except Exception:
                     pass
         return count
+
+    def _copy_mobile_media(self, roots: list[Path], media_dir: Path, log: Callable) -> int:
+        """Smart Switch mobile-app backup: copy photos / videos into media_backup/ (shown
+        as a gallery), audio into media_backup/audio/, documents and other user files into
+        media_backup/files/. Names lose the trailing '_' of the backup, the modification
+        time is restored from the manifest, every file gets a SHA-256. The list with the
+        original paths and times is written to media_index.json."""
+        import hashlib
+        from core import smartswitch as ss
+        sub = {"audio": "audio", "document": "files", "file": "files"}
+        used: set = set()
+        index: list[dict] = []
+        for root in roots:
+            items = ss.mobile_media(root)
+            log(t("bkp.log_ss_media").format(n=len(items)))
+            for it in items:
+                if self._stopped():
+                    break
+                apath = ss.android_path(it)
+                if self.android_structure:
+                    # like on the phone: android_fs/storage/emulated/0/DCIM/Camera/...
+                    parts = ss.local_parts(apath)
+                    folder = self.output_dir.joinpath("android_fs", *parts[:-1])
+                    name = parts[-1] if parts else it["name"]
+                else:
+                    folder = media_dir / sub[it["kind"]] if it["kind"] in sub else media_dir
+                    name = it["name"]
+                folder.mkdir(parents=True, exist_ok=True)
+                stem, ext = os.path.splitext(name)
+                dest, n = folder / name, 1
+                while os.path.normcase(str(dest)) in used or dest.exists():
+                    dest, n = folder / f"{stem}_{n}{ext}", n + 1
+                used.add(os.path.normcase(str(dest)))
+                h = hashlib.sha256()
+                try:
+                    with open(it["file"], "rb") as fi, open(dest, "wb") as fo:
+                        for chunk in iter(lambda: fi.read(1 << 20), b""):
+                            h.update(chunk)
+                            fo.write(chunk)
+                    ms = it.get("modified_ms")
+                    st = it["file"].stat()
+                    mtime = int(ms) / 1000 if isinstance(ms, (int, float)) and ms > 0 else st.st_mtime
+                    os.utime(dest, (mtime, mtime))
+                except (OSError, ValueError):
+                    continue
+                rec = {k: v for k, v in it.items() if k not in ("file", "modified_ms")}
+                rec["android_path"] = apath
+                rec["exported_as"] = dest.relative_to(self.output_dir).as_posix()
+                rec["sha256"] = h.hexdigest()
+                rec.setdefault("size", st.st_size)
+                index.append(rec)
+                if len(index) % 200 == 0:
+                    log(t("bkp.log_media_count").format(count=len(index)))
+        if index:
+            self._write_json("media_index.json", index)
+        return len(index)
 
     # ── Output writing ────────────────────────────────────────────────────────
 
@@ -1498,9 +1598,15 @@ class BackupImporter:
             log(f"  🗄 {db.name}")
             entries.extend(self._browser_from_db(db))
 
-        # Samsung Internet bookmarks (SBrowser.db, upper-case BOOKMARKS table)
+        # Samsung Internet bookmarks (SBrowser.db, upper-case BOOKMARKS table) and pages
+        # from the Samsung device logs (Runestone web_log / web_info)
         if fmt == "samsung":
             from core import smartswitch as ss
+            rs = [f for f in self._find_files("*") if ss.is_runestone_file(f)]
+            got = ss.runestone_web_history(ss.runestone_tables(rs)) if rs else []
+            if got:
+                log("  📄 Runestone web_log")
+                entries.extend(got)
             for db in self._find_files("SBrowser.db", "sbrowser.db"):
                 got = ss.sbrowser_bookmarks(db)
                 if got:
@@ -1544,6 +1650,20 @@ class BackupImporter:
     def _run_notes(self, fmt: str, log: Callable) -> ImportResult:
         notes: list[dict] = []
 
+        # Samsung Notes database (Smart Switch SAMSUNGNOTE → SmartSwitchRestoreDB/sdoc.db)
+        if fmt == "samsung":
+            from core import smartswitch as ss
+            for db in self._find_files("sdoc.db"):
+                conn = self._sqlite_copy(db)
+                if conn is None:
+                    continue
+                if ss.is_samsung_notes_db(conn):
+                    got = ss.samsung_notes(conn)
+                    if got:
+                        log(f"  🗄 {db.name} (Samsung Notes)")
+                        notes.extend(got)
+                conn.close()
+
         # Google Keep (Takeout) – one JSON per note, usually under a Keep/ folder
         for f in self._find_files("*.json"):
             parent = f.parent.name.lower()
@@ -1578,6 +1698,13 @@ class BackupImporter:
                 if got:
                     log(f"  📄 {f.name}")
                     apps.extend(got)
+            if not apps:
+                # mobile-app backup: AppList.bk is encrypted – use the package file names
+                for root in self._media_roots:
+                    got = ss.apps_from_apkfile_dir(root)
+                    if got:
+                        log(t("bkp.log_ss_apk_names").format(n=len(got)))
+                        apps.extend(got)
 
         for xml in self._find_files("packages.xml"):
             log(f"  📄 {xml.name}")
@@ -1598,6 +1725,141 @@ class BackupImporter:
 
         self._write_json("apps_installed.json", dedup)
         return ImportResult("bkp_apps", True, len(dedup))
+
+    def _android_app_data(self, log: Callable) -> None:
+        """android_fs/data/data/<package>/smartswitch/<CATEGORY>/: the decrypted app data
+        of each category under the package it belongs to (package from the category icon
+        or a known table). Smart Switch stores app data in its own backup form, so the
+        exact location inside the app folder is not known - hence the 'smartswitch'
+        level. Media and app packages are left out (media: see bkp_media)."""
+        from core import smartswitch as ss
+        from core.smartswitch_inventory import build_inventory
+        base = self.output_dir / "android_fs"
+        n = 0
+        for root, info in self.smartswitch_info.items():
+            mirror = Path(info.get("decrypted_to", ""))
+            if not mirror.is_dir():
+                continue
+            inv = build_inventory(Path(root), {}, None)
+            for c in inv["categories"]:
+                cat = c["category"]
+                if cat.upper() in ss.MEDIA_CATEGORIES or cat.upper() in ss._APK_CATEGORIES:
+                    continue
+                src = mirror / cat
+                if not src.is_dir():
+                    continue
+                dest = (base / "data" / "data" / c["package"] / "smartswitch" / cat if c["package"]
+                        else base / "data" / "smartswitch" / cat)
+                shutil.copytree(src, dest, dirs_exist_ok=True)
+                n += 1
+        if n:
+            (base / "README.txt").write_text(t("bkp.android_readme"), encoding="utf-8")
+            log(t("bkp.log_android").format(n=n, p=base))
+
+    def _write_inventory(self, log: Callable) -> None:
+        """backup_inventory.json: every category of the Smart Switch backup – what it is,
+        how it is stored, what was decrypted and which outputs were made from it."""
+        from core.smartswitch_inventory import build_inventory
+        inv = [build_inventory(Path(root), self._ss_category_stats.get(root, {}), self.output_dir)
+               for root in self.smartswitch_info]
+        if inv:
+            self._write_json("backup_inventory.json", inv if len(inv) > 1 else inv[0])
+            log(t("bkp.log_inventory").format(n=sum(len(i["categories"]) for i in inv)))
+
+    def _sqlite_copy(self, db: Path) -> Optional[sqlite3.Connection]:
+        """Open a copy of *db* together with its -wal (latest changes) in
+        <output>/TEMP/db/ – the mirror stays untouched; removed by cleanup."""
+        base = self.output_dir / "TEMP" / "db"
+        base.mkdir(parents=True, exist_ok=True)
+        d = base / str(len(list(base.iterdir())))
+        d.mkdir()
+        try:
+            shutil.copy2(db, d / db.name)
+            wal = db.with_name(db.name + "-wal")
+            if wal.is_file():
+                with open(wal, "rb") as f:
+                    if f.read(4) in (b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83"):
+                        shutil.copy2(wal, d / wal.name)
+            return sqlite3.connect(str(d / db.name))
+        except (OSError, sqlite3.Error):
+            return None
+
+    def _run_activity(self, fmt: str, log: Callable) -> ImportResult:
+        """Samsung device activity: Runestone usage logs, paired Bluetooth devices,
+        alarms, clipboard history, Samsung Pass sign-ins, My Files recent files and
+        Smart Suggestions app actions. One JSON per source."""
+        if fmt != "samsung":
+            return ImportResult("bkp_activity", False, error=t("bkp.err_no_activity"))
+        from core import smartswitch as ss
+        total = 0
+
+        def write(name: str, rows: list, label: str):
+            nonlocal total
+            if rows:
+                self._write_json(name, rows)
+                total += len(rows)
+                log(f"  📄 {label}: {len(rows)}  →  {name}")
+
+        files = self._find_files("*")
+        tables = ss.runestone_tables([f for f in files if ss.is_runestone_file(f)])
+        for table, rows in sorted(tables.items()):
+            write(f"samsung_{table}.json", rows, f"Runestone {table}")
+
+        bt = [f for f in files if f.name.lower().startswith("bt_config_backup") and f.suffix == ".xml"]
+        bt.sort(key=lambda f: ("ver_" not in f.name, f.name))      # newest format first
+        if bt:
+            write("bluetooth_devices.json", ss.bluetooth_bonded(bt[0]), t("bkp.act_bluetooth"))
+
+        alarms = []
+        for f in files:
+            if f.name.lower() == "alarm.exml":
+                alarms.extend(ss.alarms_from_exml(f))
+        write("alarms.json", alarms, t("bkp.act_alarms"))
+
+        for db in (f for f in files if f.name == "BackupClipItem.db"):
+            conn = self._sqlite_copy(db)
+            if not conn:
+                continue
+            clip_root = db.parent / "clipboard"
+            items = ss.clipboard_items(conn, clip_root if clip_root.is_dir() else None)
+            conn.close()
+            out_dir = self.output_dir / "clipboard"
+            for it in items:
+                f = it.pop("file", None)
+                if f is None:
+                    continue
+                head = f.read_bytes()[:16]
+                ext = (".jpg" if head[:3] == b"\xff\xd8\xff" else ".png" if head[:4] == b"\x89PNG"
+                       else ".gif" if head[:4] == b"GIF8" else ".webp" if head[8:12] == b"WEBP" else ".bin")
+                out_dir.mkdir(exist_ok=True)
+                dest = out_dir / f"{f.parent.name}{ext}"
+                shutil.copy2(f, dest)
+                it["exported_as"] = dest.relative_to(self.output_dir).as_posix()
+            write("clipboard.json", items, t("bkp.act_clipboard"))
+
+        for db in (f for f in files if f.name == "samsungpass.db"):
+            conn = self._sqlite_copy(db)
+            if conn:
+                write("samsung_pass_logins.json", ss.samsung_pass_logins(conn), "Samsung Pass")
+                conn.close()
+
+        for db in (f for f in files if f.name == "BACKUP_FileInfo.db"):
+            conn = self._sqlite_copy(db)
+            if conn:
+                mf = ss.myfiles_tables(conn)
+                conn.close()
+                write("myfiles_recent.json", mf["recent"], t("bkp.act_recent_files"))
+                write("myfiles_files.json", mf["files"], t("bkp.act_file_index"))
+
+        actions = []
+        for f in files:
+            if f.name == "AppActionUsage.csv":
+                actions.extend(ss.app_actions(f))
+        write("samsung_app_actions.json", actions, t("bkp.act_app_actions"))
+
+        if not total:
+            return ImportResult("bkp_activity", False, error=t("bkp.err_no_activity"))
+        return ImportResult("bkp_activity", True, total)
 
     # ── Main runner ───────────────────────────────────────────────────────────
 
@@ -1627,6 +1889,11 @@ class BackupImporter:
 
             fmt_label = _fmt_label(self.detected_format)
             log(t("bkp.log_format").format(fmt=fmt_label))
+            if not format_available(self.detected_format) or self.detected_format == "auto":
+                msg = t("bkp.err_fmt_unavailable").format(fmt=fmt_label)
+                log("✗ " + msg)
+                done(False, msg)
+                return
             log(f"📂 Source         : {self.backup_path}")
             log(t("bkp.log_output").format(dir=self.output_dir))
             log("─" * 52)
@@ -1660,6 +1927,7 @@ class BackupImporter:
                 "bkp_browser":  self._run_browser,
                 "bkp_notes":    self._run_notes,
                 "bkp_apps":     self._run_apps,
+                "bkp_activity": self._run_activity,
             }
 
             for module in modules:
@@ -1708,9 +1976,22 @@ class BackupImporter:
             }
             if self.smartswitch_info:
                 summary["smartswitch"] = self.smartswitch_info
+                self._write_inventory(log)
             (self.output_dir / "import_summary.json").write_text(
                 json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
             )
+            if self.android_structure and self.smartswitch_info and not self._stopped():
+                try:
+                    self._android_app_data(log)
+                except OSError as e:
+                    log(f"  ✗ android_fs: {e}")
+            if self.export_formats and not self._stopped():
+                from core.export_formats import export_tables
+                log(t("bkp.log_export").format(fmts=", ".join(self.export_formats).upper()))
+                try:
+                    export_tables(self.output_dir, self.export_formats, log, self._stopped)
+                except Exception as e:
+                    log(f"  ✗ export: {e}")
 
             ok_count = sum(1 for r in results if r.ok)
             total = time.time() - t0

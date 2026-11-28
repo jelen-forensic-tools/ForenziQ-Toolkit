@@ -141,9 +141,6 @@ class AndroidDumpPanel(ctk.CTkFrame):
             return
         self._image_path = path
         self._path_label.configure(text=path if len(path) <= 70 else "…" + path[-67:], text_color=WHITE)
-        if not self._output_dir:
-            self._output_dir = os.path.join(os.path.expanduser("~"), "Documents", "ForenziQ_AndroidDump")
-            self._output_label.configure(text=self._output_dir, text_color=TEXT_MUTED)
         self._open_image()
 
     def _pick_output(self):
@@ -217,6 +214,11 @@ class AndroidDumpPanel(ctk.CTkFrame):
         mods = [k for k in ADUMP_MODULES if self._mod_vars[k].get()]
         if not mods:
             self._status_bar.configure(text=t("adump.err_no_modules"), text_color=RED)
+            return
+        if not self._output_dir:
+            self._pick_output()
+        if not self._output_dir:
+            self._status_bar.configure(text=t("bkp.err_no_output"), text_color=RED)
             return
         self._running = True
         self._analyzer._stop.clear()

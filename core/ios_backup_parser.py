@@ -260,7 +260,9 @@ class iOSBackupParser:
         with open(manifest_db, "rb") as f:
             enc = f.read()
         dec = self._crypto.decrypt_manifest_db(enc)
-        self._dec_dir = tempfile.mkdtemp(prefix="forenziq_ios_")
+        # decrypted files go to a work folder inside the output folder (never system temp)
+        self._dec_dir = os.path.join(self.output_dir, "TEMP", "decrypted")
+        os.makedirs(self._dec_dir, exist_ok=True)
         out = os.path.join(self._dec_dir, "Manifest.db")
         with open(out, "wb") as f:
             f.write(dec)
@@ -271,6 +273,7 @@ class iOSBackupParser:
         if self._dec_dir and os.path.isdir(self._dec_dir):
             try:
                 shutil.rmtree(self._dec_dir, ignore_errors=True)
+                os.rmdir(os.path.dirname(self._dec_dir))   # TEMP, once empty
             except Exception:
                 pass
         self._dec_dir = None
@@ -408,7 +411,10 @@ class iOSBackupParser:
         if not file_path or not os.path.isfile(file_path):
             return None
         try:
-            tmp = tempfile.mktemp(suffix=".sqlite")
+            work = os.path.join(self.output_dir, "TEMP", "db")
+            os.makedirs(work, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(suffix=".sqlite", dir=work)
+            os.close(fd)
             shutil.copy2(file_path, tmp)
             conn = sqlite3.connect(tmp)
             conn.row_factory = sqlite3.Row
@@ -425,6 +431,11 @@ class iOSBackupParser:
             conn.close()
             if tmp and os.path.isfile(tmp):
                 os.unlink(tmp)
+                for d in (os.path.dirname(tmp), os.path.dirname(os.path.dirname(tmp))):
+                    try:
+                        os.rmdir(d)                     # TEMP/db and TEMP, once empty
+                    except OSError:
+                        break
         except Exception:
             pass
 

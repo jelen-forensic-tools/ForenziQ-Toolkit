@@ -1,4 +1,5 @@
 """Samsung Smart Switch decryption and import (synthetic backups, see ss_builder.py)."""
+import hashlib
 import json
 import os
 import re
@@ -80,6 +81,7 @@ def test_zipped_backup(tmp_path):
     imp, logs, _res = _import(zp, out, ["bkp_calls", "bkp_sms"])
     assert imp.detect_format() == "samsung"
     assert len(_load(out, "call_logs.json")) == 2, logs
+    assert not (out / "TEMP").exists()      # intermediate files removed, kept in the output folder
 
 
 def test_unsupported_dummy_is_reported(tmp_path):
@@ -97,3 +99,190 @@ def test_vcard_quoted_printable_and_folding():
             "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Long\r\n  Name\r\nitem1.TEL:456\r\nEND:VCARD\r\n")
     assert _parse_vcf(text) == [{"name": "Žluťoučký kůň", "phone": ["123"], "email": []},
                                 {"name": "Long Name", "phone": ["456"], "email": []}]
+
+
+def test_mobile_backup_decrypted(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    imp, logs, res = _import(src, out)
+    assert imp.detect_format() == "samsung"
+    assert res["ok"], logs
+
+    assert {"name": "Jan Černý", "phone": ["+420777111222"], "email": []} in _load(out, "contacts.json")
+    assert len(_load(out, "call_logs.json")) == 2
+    assert [m["type"] for m in _load(out, "sms.json")] == ["incoming", "outgoing", "incoming"]
+    assert {w["ssid"] for w in _load(out, "wifi.json")} == {"DomaWiFi", "Café", "Prace"}
+    apps = _load(out, "apps_installed.json")
+    assert [a["package"] for a in apps] == ["org.telegram.messenger"] and apps[0]["name"] == "Telegram"
+    info = next(iter(_load(out, "import_summary.json")["smartswitch"].values()))
+    assert info["backup_type"] == "mobile" and info["device_name"] == "SM-A536B"
+    assert info["IMEI"] == "000000000000000" and "Dummy" not in info
+    assert info["accounts"] == [{"Type": "com.google", "Name": "test@example.com"}]
+    assert "encrypted_categories" not in info
+    # app packages are not copied into the mirror
+    names = {f for _d, _s, fs in os.walk(info["decrypted_to"]) for f in fs}
+    assert not any(n.endswith((".apk", ".enc", ".fuedata")) for n in names)
+
+
+def test_mobile_backup_with_password_plain_parts_only(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path), password=True)
+    out = tmp_path / "out"
+    _imp, logs, res = _import(src, out)
+    assert res["ok"], logs
+
+    assert [m["type"] for m in _load(out, "sms.json")] == ["incoming", "outgoing", "incoming"]
+    assert {w["ssid"] for w in _load(out, "wifi.json")} == {"DomaWiFi", "Café", "Prace"}
+    apps = {a["package"]: a for a in _load(out, "apps_installed.json")}
+    assert set(apps) == {"org.telegram.messenger", "com.example.app"}     # from file names
+    assert apps["org.telegram.messenger"].get("has_app_data")
+    assert _load(out, "call_logs.json") is None and _load(out, "contacts.json") is None
+    assert (out / "media_backup" / "20261101_101010.jpg").is_file()   # media are not encrypted
+
+    info = next(iter(_load(out, "import_summary.json")["smartswitch"].values()))
+    assert info["device_name"] == "SM-A536B" and "IMEI" not in info
+    assert {"CALLLOG", "CONTACT", "WIFICONFIG"} <= set(info["encrypted_categories"])
+    assert any("mobile-app backup" in line for line in logs)
+    names = {f for _d, _s, fs in os.walk(info["decrypted_to"]) for f in fs}
+    assert "Contact.bk" not in names
+
+def test_zip_member_with_absolute_name_stays_inside(tmp_path):
+    out = tmp_path / "mirror"
+    st = ss._Stats(undecoded_files=[], media_files=[])
+    ss._unzip(ss_builder.zbytes({"/top.txt": b"hello", "../up.txt": b"x", "C:/d.txt": b"y"}),
+              out, None, st, 1)
+    written = sorted(str(p.relative_to(out)).replace("\\", "/") for p in out.rglob("*") if p.is_file())
+    assert written == ["d.txt", "top.txt", "up.txt"]
+
+
+def test_mobile_backup_media(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    _imp, logs, res = _import(src, out, ["bkp_media"])
+    assert res["ok"], logs
+    media = out / "media_backup"
+    gallery = sorted(p.name for p in media.iterdir() if p.is_file())
+    assert gallery == ["20261101_101010.jpg", "20261101_101500.mp4", "IMG_1.jpg", "IMG_1_1.jpg",
+                       "media_123.jpg"]                     # '_' removed, no app icons
+    assert (media / "audio" / "track01.mp3").is_file() and (media / "files" / "report.pdf").is_file()
+
+    idx = {r["backup_path"]: r for r in _load(out, "media_index.json")}
+    cam = idx["PHOTO/DCIM/Camera/20261101_101010.jpg_"]
+    assert cam["original_path"] == "/mnt/sdcard/DCIM/Camera/20261101_101010.jpg"
+    assert cam["app"] == "com.sec.android.app.camera" and cam["favorite"] and cam["taken"]
+    assert cam["sha256"] == hashlib.sha256((media / "20261101_101010.jpg").read_bytes()).hexdigest()
+    assert int((media / "20261101_101010.jpg").stat().st_mtime) == 1761991811
+    # folder 'Trip.' on the phone, 'Trip' after copying to Windows
+    assert idx["PHOTO/DCIM/Trip/IMG_1.jpg_"]["original_path"] == "/storage/emulated/0/DCIM/Trip./IMG_1.jpg"
+    assert "original_path" not in idx["PHOTO/DCIM/Trip2/IMG_1.jpg_"]
+    song = idx["MUSIC/Music/track01.mp3_"]
+    assert song["title"] == "Song title" and song["exported_as"] == "media_backup/audio/track01.mp3"
+    assert idx["GMMESSAGE/media_123.jpg"]["kind"] == "message_attachment"
+
+
+def test_mobile_backup_device_activity(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    _imp, logs, res = _import(src, out, ["bkp_activity", "bkp_browser"])
+    assert res["ok"], logs
+    usage = _load(out, "samsung_app_usage.json")
+    assert usage[0]["package_name"] == "org.telegram.messenger"
+    assert _load(out, "samsung_location_log.json") is None            # empty table → no file
+    assert _load(out, "samsung_bluetooth_log.json")[0]["device_name"] == "Car kit"
+    assert {"url": "https://example.com/", "title": "Example"}.items() <= \
+        _load(out, "browser_history.json")[0].items()
+
+    bt = _load(out, "bluetooth_devices.json")
+    assert bt[0]["address"] == "AA:BB:CC:DD:EE:FF" and bt[0]["name"] == "Car kit" and bt[0]["paired"]
+    alarm = _load(out, "alarms.json")[0]
+    assert alarm["alarmtime"] == "07:30" and alarm["createtime"]
+
+    clips = _load(out, "clipboard.json")
+    assert [c["type"] for c in clips] == [1, "image"] and clips[0]["text"] == "copied text"
+    assert (out / clips[1]["exported_as"]).is_file() and clips[1]["exported_as"].endswith(".jpg")
+
+    login = _load(out, "samsung_pass_logins.json")[0]
+    assert login["url"] == "https://shop.example" and login["username"] == "jan"
+    assert login["password"] == "(encrypted)"                         # TrustZone-protected
+    # the row exists only in the -wal file: it must be applied
+    assert _load(out, "myfiles_recent.json")[0]["name"] == "report.pdf"
+    assert not (out / "TEMP").exists()
+
+
+def test_mobile_backup_samsung_notes(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    _imp, logs, res = _import(src, out, ["bkp_notes"])
+    assert res["ok"], logs
+    notes = {n["title"]: n for n in _load(out, "notes.json")}
+    assert notes["Shopping"]["content"] == "milk, bread" and notes["Shopping"]["folder"] == "Work"
+    assert notes["Shopping"]["favorite"] and not notes["Shopping"]["trashed"]
+    assert notes["Shopping"]["attachments"] == [{"name": "photo.jpg", "mime_type": "image/jpeg",
+                                                 "size": 2004, "deleted": False}]
+    assert notes["Old"]["trashed"] and notes["Old"]["trashed_at"] and notes["Old"]["has_handwriting"]
+    assert notes["Shopping"]["file"] == "b_1.sdocx"
+    assert not (out / "TEMP").exists()
+
+
+def test_other_formats_not_available_yet(tmp_path):
+    src = tmp_path / "takeout" / "Takeout"
+    src.mkdir(parents=True)
+    (src / "x.json").write_text("{}", encoding="utf-8")
+    imp, logs, res = _import(tmp_path / "takeout", tmp_path / "out")
+    assert imp.detect_format() == "takeout"
+    assert not res["ok"] and "not available yet" in res["msg"]
+
+
+def _import_opts(src, out, modules, **opts):
+    imp = BackupImporter(str(src), str(out), **opts)
+    logs, res, ev = [], {}, threading.Event()
+    imp.run(modules, logs.append, lambda ok, msg: (res.update(ok=ok, msg=msg), ev.set()))
+    assert ev.wait(120)
+    return imp, logs, res
+
+
+def test_mobile_backup_inventory(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    _imp, logs, res = _import_opts(src, out, ["bkp_calls", "bkp_sms"])
+    assert res["ok"], logs
+    inv = _load(out, "backup_inventory.json")
+    cats = {c["category"]: c for c in inv["categories"]}
+    assert cats["CALLLOG"]["storage"] == "ZIP" and cats["CALLLOG"]["decrypted"] >= 1
+    assert cats["CALLLOG"]["forenziq_outputs"] == ["call_logs.json"]
+    assert cats["GMMESSAGE"]["package"] == "com.google.android.apps.messaging"
+    assert cats["GMMESSAGE"]["package_source"] == "known"
+    assert cats["PHOTO"]["media"] >= 1 and cats["APKFILE"]["app_packages"] >= 1
+    assert {f["file"] for f in inv["root_files"]} >= {"SmartSwitchBackup.bk", "PathMap.json"}
+
+
+def test_export_formats(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    _imp, logs, res = _import_opts(src, out, ["bkp_calls", "bkp_contacts"],
+                                   export_formats=["csv", "xlsx", "html"])
+    assert res["ok"], logs
+    rows = (out / "csv" / "call_logs.csv").read_text(encoding="utf-8-sig").splitlines()
+    assert rows[0].startswith("number,") and len(rows) == 3
+    assert (out / "csv" / "backup_inventory.csv").is_file()
+    from openpyxl import load_workbook
+    wb = load_workbook(out / "ForenziQ_export.xlsx", read_only=True)
+    assert {"call_logs", "contacts", "backup_inventory"} <= set(wb.sheetnames)
+    assert "call_logs.html" in (out / "html" / "index.html").read_text(encoding="utf-8")
+
+
+def test_android_structure(tmp_path):
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    _imp, logs, res = _import_opts(src, out, ["bkp_media", "bkp_calls"], android_structure=True)
+    assert res["ok"], logs
+    fs = out / "android_fs"
+    assert (fs / "storage/emulated/0/DCIM/Camera/20261101_101010.jpg").is_file()
+    assert (fs / "storage/emulated/0/DCIM/Trip/IMG_1.jpg").is_file()       # 'Trip.' on the phone
+    assert (fs / "storage/emulated/0/Music/track01.mp3").is_file()
+    assert not (out / "media_backup").exists()
+    idx = {r["backup_path"]: r for r in _load(out, "media_index.json")}
+    assert idx["PHOTO/DCIM/Camera/20261101_101010.jpg_"]["exported_as"] == \
+        "android_fs/storage/emulated/0/DCIM/Camera/20261101_101010.jpg"
+    calllog = fs / "data/data/com.samsung.android.dialer/smartswitch/CALLLOG"
+    assert any(p.name == "call_log.exml" for p in calllog.rglob("*"))
+    assert (fs / "README.txt").is_file()

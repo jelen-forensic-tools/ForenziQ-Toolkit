@@ -376,8 +376,10 @@ class ModuleList(ctk.CTkFrame):
         return r
 
     def add(self, key: str, label: str, var: ctk.BooleanVar, desc: str = "",
-            image=None, emoji: str = "📁", accent: str = ACCENT):
-        self._vars[key] = var
+            image=None, emoji: str = "📁", accent: str = ACCENT, in_all: bool = True):
+        """in_all=False: an option that the All / None buttons leave alone."""
+        if in_all:
+            self._vars[key] = var
         c = ctk.CTkFrame(self.scroll, fg_color=BG_CARD, corner_radius=RADIUS_ITEM)
         c.grid(row=self._row, column=0, sticky="ew", padx=4, pady=3)
         c.grid_columnconfigure(1, weight=1)

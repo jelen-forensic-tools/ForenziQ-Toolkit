@@ -22,7 +22,6 @@ import os
 import re
 import shutil
 import sqlite3
-import tempfile
 import threading
 import time
 from typing import Callable, Optional
@@ -185,7 +184,9 @@ class AndroidDumpAnalyzer:
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         self.target = os.path.normpath(os.path.join(out_root, f"{name}_android_dump_{stamp}"))
         os.makedirs(self.target, exist_ok=True)
-        self._tmp = tempfile.mkdtemp(prefix="forenziq_adump_")
+        # intermediate files inside the output folder, never in system temp
+        self._tmp = os.path.join(self.target, "TEMP")
+        os.makedirs(self._tmp, exist_ok=True)
         self._xlsx = xlsx
         info = self.device_info = {
             "source": "physical_dump",

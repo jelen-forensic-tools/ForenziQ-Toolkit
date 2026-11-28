@@ -529,11 +529,14 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
         return tbl
 
     # ── Photo previews (thumbnail grid) ───────────────────────────────────────
-    # Thumbnails are downscaled JPEGs written to a temp folder (keeps the PDF small
-    # and lets multiBuild re-read them on every pass); the folder is removed after
-    # the build. Each photo is shown only once even if several modules list it.
-    import tempfile, shutil
-    thumb_dir = tempfile.mkdtemp(prefix="forenziq_thumbs_")
+    # Thumbnails are downscaled JPEGs written to a work folder inside the output folder
+    # (keeps the PDF small and lets multiBuild re-read them on every pass; system temp
+    # is never used for case data); the folder is removed after the build. Each photo
+    # is shown only once even if several modules list it.
+    import shutil
+    thumb_dir = os.path.join(output_dir, "TEMP", "thumbs")
+    shutil.rmtree(thumb_dir, ignore_errors=True)
+    os.makedirs(thumb_dir, exist_ok=True)
     shown_photos: set = set()
     THUMB_COLS = 4
     THUMB_W = CONTENT_W / THUMB_COLS
@@ -618,6 +621,10 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
         doc.multiBuild(story)
     finally:
         shutil.rmtree(thumb_dir, ignore_errors=True)
+        try:
+            os.rmdir(os.path.dirname(thumb_dir))      # TEMP, once empty
+        except OSError:
+            pass
     return pdf_path
 def generate_excel_report(results: list, device_info: dict, output_dir: str) -> str:
     """Generate an Excel workbook (.xlsx) from the extraction results."""

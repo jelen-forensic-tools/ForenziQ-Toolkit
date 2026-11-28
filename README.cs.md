@@ -17,8 +17,11 @@
   Wi-Fi sítě, účty, historie prohlížeče, celý strom `/sdcard`, EXIF/GPS, hashe souborů; moduly s rootem
   pro smazaná data, WhatsApp a Viber
 - **Fyzické dumpy Androidu** – raw / GPT / sparse obrazy, vlastní čtení ext4 a F2FS pouze pro čtení (bez připojování)
-- **Zálohy Androidu** – ADB `.ab` a zálohy Xiaomi MIUI (**včetně šifrovaných heslem**), Google Takeout;
-  automatické rozpoznání záloh Samsung, Huawei, OPPO/realme, Vivo, Motorola, LG, Sony a OnePlus
+- **Zálohy Samsung Smart Switch** (z PC / Macu i z aplikace v telefonu na SD kartu / USB) – dešifrované:
+  kontakty, hovory, zprávy, Wi-Fi, aplikace, Samsung Notes, fotky / videa / soubory s původními cestami,
+  deníky aktivity zařízení (používání aplikací, Bluetooth, místa, navštívené stránky, schránka…), úplný
+  soupis zálohy; export i do CSV / Excelu / HTML a volitelně ve struktuře složek Androidu
+  ([popis formátu](docs/smartswitch-mobile-format.md)). Ostatní formáty záloh: zatím nedostupné
   (viz [omezení](#stav-a-omezení))
 - **iOS** – živá extrakce (pymobiledevice3), zálohy iTunes/Finder **včetně šifrovaných** (WhatsApp,
   iMessage, …), akvizice přes SSH ramdisk (checkm8)
@@ -118,9 +121,10 @@ hledání se zapisují jen do výstupní složky, kterou zvolíte.
 - Android dumpy: ext4 a F2FS (šifrovaná data FBE/FDE se ohlásí jako nepodporovaná; komprimované soubory
   F2FS se přeskočí). Čtečka F2FS byla testována jen na syntetických obrazech.
 - Nokia S30+: pouze Spreadtrum SC6531E (MOCOR).
-- Import záloh: ADB `.ab` a zálohy Xiaomi MIUI (včetně šifrovaných), Google Takeout a zálohy Samsung
-  Smart Switch bez hesla se načtou; zálohy Smart Switch chráněné heslem/PINem a zálohy Huawei HiSuite
-  zatím dešifrovat nejde.
+- Import záloh: zatím jen zálohy Samsung Smart Switch; ostatní formáty (ADB, MIUI, Takeout, Huawei,
+  OPPO, …) jsou označené jako „zatím nedostupné“. U záloh Smart Switch chráněných heslem/PINem se
+  načtou jen nešifrované části. Data Samsung Health jsou šifrovaná klíčem uloženým v telefonu a přečíst
+  nejdou; ručně psaný text v Samsung Notes se na text nepřevádí.
 
 ---
 

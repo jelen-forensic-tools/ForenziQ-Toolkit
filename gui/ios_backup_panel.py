@@ -227,17 +227,6 @@ class iOSBackupPanel(ctk.CTkFrame):
             self._device_info_lbl.configure(text=f"🔒 {t('ios_bkp.encrypted')}",
                                             text_color=ORANGE)
 
-        # Suggest output directory
-        if not self._output_dir:
-            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            name = Path(path).name
-            default_out = os.path.join(
-                os.path.expanduser("~"), "Documents",
-                f"ForenziQ_iOS_{name[:20]}_{ts}",
-            )
-            self._output_dir = default_out
-            short = "…" + default_out[-55:] if len(default_out) > 58 else default_out
-            self._output_label.configure(text=short, text_color=TEXT_MUTED)
 
     # ── Run / Stop ─────────────────────────────────────────────────────────
 
@@ -249,6 +238,8 @@ class iOSBackupPanel(ctk.CTkFrame):
         if not selected:
             self._status_bar.configure(text=t("ios_bkp.err_no_modules"), text_color=RED)
             return
+        if not self._output_dir:
+            self._pick_output()
         if not self._output_dir:
             self._status_bar.configure(text=t("bkp.err_no_output"), text_color=RED)
             return
