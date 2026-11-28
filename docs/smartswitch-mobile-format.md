@@ -102,9 +102,16 @@ import writes `backup_inventory.json` with the real counters of the backup.
 | `notes.json` | SAMSUNGNOTE (sdoc.db) |
 | `browser_history.json` | RUNESTONE web_log + web_info |
 | `media_backup/`, `media_index.json` | media categories (SHA-256, original path, times) |
+| `file_analysis.json` | EXIF / GPS of the copied photos, with the phone's times and paths (Timeline, Map) |
 | `samsung_<table>.json` | RUNESTONE tables |
 | `bluetooth_devices.json`, `alarms.json`, `clipboard.json` (+ `clipboard/`), `samsung_pass_logins.json`, `myfiles_recent.json`, `myfiles_files.json`, `samsung_app_actions.json` | device activity |
 | `backup_inventory.json` | every category: content, storage, decryption counters, outputs |
 | `smartswitch_decrypted/` | readable mirror of the backup |
 | `csv/`, `ForenziQ_export.xlsx`, `html/` | optional copies of the tables |
 | `android_fs/` | optional: files laid out like on the phone |
+
+After the import the output opens like an extraction: Results (one table per output
+file, including the inventory), the HTML report (PDF / Excel on request), the Timeline
+(messages, calls, photos / videos, files, notes, clipboard, app usage, Bluetooth,
+charging, headsets, places, setting changes, visited pages, searches), the Map (photo
+GPS) and Search.

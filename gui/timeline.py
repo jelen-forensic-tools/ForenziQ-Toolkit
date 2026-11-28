@@ -18,6 +18,9 @@ SOURCE_CFG = {
     "photo":   {"color": "#E91E63", "label_key": "src.photo"},
     "file":    {"color": "#9C27B0", "label_key": "src.file"},
     "app":     {"color": "#00BCD4", "label_key": "src.app"},
+    "note":    {"color": "#FFC107", "label_key": "src.note"},
+    "clip":    {"color": "#8BC34A", "label_key": "src.clip"},
+    "device":  {"color": "#78909C", "label_key": "src.device"},
 }
 
 SOURCES      = list(SOURCE_CFG.keys())
@@ -32,7 +35,8 @@ MAX_DOTS     = 4000 # max canvas objects at once (more = more clustering)
 
 
 def _parse_dt(s) -> datetime.datetime | None:
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y:%m:%d %H:%M:%S", "%Y-%m-%d", "%Y%m%d"):
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y:%m:%d %H:%M:%S", "%Y/%m/%d %H:%M:%S",
+                "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d", "%Y%m%d"):
         try:
             return datetime.datetime.strptime(str(s).strip(), fmt)
         except Exception:
@@ -82,7 +86,7 @@ def load_events(output_dir: str) -> list[dict]:
     for i, h in _list("browser_history.json"):
         if not isinstance(h, dict):
             continue
-        dt = _parse_dt(h.get("date", ""))
+        dt = _parse_dt(h.get("date") or h.get("last_visit") or "")
         _add(dt, "browser",
              h.get("title", "") or h.get("url", "")[:60],
              h.get("url", "")[:100], h, ("browser_history.json", "", i))
@@ -103,8 +107,87 @@ def load_events(output_dir: str) -> list[dict]:
             _add(dt, src, f.get("filename", ""),
                  f.get("camera_model", "") + gps, f, ("file_analysis.json", fa_section, i))
 
+    # ── Backup imports (Samsung Smart Switch) ────────────────────────────────
+    for i, m in _list("media_index.json"):
+        # photos come from file_analysis.json (EXIF date, GPS); the other files from here
+        if not isinstance(m, dict) or str(m.get("kind", "")).startswith("photo"):
+            continue
+        dt = _parse_dt(m.get("taken") or "") or _parse_dt(m.get("modified") or "")
+        src = "photo" if str(m.get("kind", "")).startswith("video") else "file"
+        _add(dt, src, m.get("title") or m.get("name", ""), m.get("android_path", ""),
+             m, ("media_index.json", "", i))
+
+    for i, n in _list("notes.json"):
+        if isinstance(n, dict):
+            dt = _parse_dt(n.get("modified") or "") or _parse_dt(n.get("created") or "")
+            _add(dt, "note", n.get("title") or n.get("content", "")[:60],
+                 n.get("content", "")[:100], n, ("notes.json", "", i))
+
+    for i, c in _list("clipboard.json"):
+        if isinstance(c, dict):
+            _add(_parse_dt(c.get("time") or ""), "clip",
+                 (c.get("text") or "")[:60] or f"[{c.get('type', '')}]",
+                 c.get("exported_as") or c.get("uri", ""), c, ("clipboard.json", "", i))
+
+    for i, a in _list("samsung_app_actions.json"):
+        if isinstance(a, dict):
+            _add(_parse_dt(a.get("time") or ""), "app", a.get("app", ""),
+                 a.get("action", ""), a, ("samsung_app_actions.json", "", i))
+
+    for i, f in _list("myfiles_recent.json"):
+        if isinstance(f, dict):
+            _add(_parse_dt(f.get("used") or ""), "file", f.get("name", ""),
+                 f.get("path", ""), f, ("myfiles_recent.json", "", i))
+
+    # Samsung device logs (Runestone): times in ms; both Bluetooth logs overlap → one
+    bt = "samsung_all_bluetooth_log.json"
+    if not os.path.isfile(os.path.join(output_dir, bt)):
+        bt = "samsung_bluetooth_log.json"
+    for name, src, key, title, detail in (
+        ("samsung_app_usage.json", "app", "start_time",
+         lambda r: r.get("package_name", ""), _span),
+        ("samsung_music_playback_log.json", "app", "time",
+         lambda r: f"♪ {r.get('artist', '')} – {r.get('track', '')}", lambda r: r.get("album", "")),
+        ("samsung_search_keyword_log.json", "browser", "time",
+         lambda r: f"🔍 {r.get('keyword', '')}", lambda r: r.get("source", "")),
+        (bt, "device", "time",
+         lambda r: f"Bluetooth {r.get('connection_type', '')} — {r.get('device_name') or r.get('address', '')}",
+         lambda r: r.get("address", "")),
+        ("samsung_charging_log.json", "device", "time",
+         lambda r: f"🔌 {r.get('connected', '')} {r.get('level', '')} %", lambda r: ""),
+        ("samsung_headset_log.json", "device", "time",
+         lambda r: f"🎧 {r.get('connection_type', '')} {r.get('port_name', '')}", lambda r: ""),
+        ("samsung_current_place_log.json", "device", "time",
+         lambda r: f"📍 {r.get('place_category', '')}", lambda r: r.get("registered_type", "")),
+        ("samsung_setting_change.json", "device", "event_time",
+         lambda r: f"⚙ {r.get('setting_id', '')} = {r.get('value', '')}", lambda r: ""),
+    ):
+        for i, r in _list(name):
+            if isinstance(r, dict):
+                _add(_ms_dt(r.get(key)), src, str(title(r)), str(detail(r)), r, (name, "", i))
+
     events.sort(key=lambda e: e["dt"])
     return events
+
+
+def _ms_dt(v) -> datetime.datetime | None:
+    """Unix time in ms (or s) → local datetime, like the other sources' strings."""
+    try:
+        v = int(v)
+        if v <= 0:
+            return None
+        return datetime.datetime.fromtimestamp(v / 1000 if v > 10 ** 11 else v)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _span(r: dict) -> str:
+    """Duration of an app_usage row (start_time … end_time in ms)."""
+    try:
+        s = max(0, (int(r.get("end_time")) - int(r.get("start_time"))) // 1000)
+    except (TypeError, ValueError):
+        return ""
+    return f"{s // 60}m {s % 60}s"
 
 
 def _display_value(key: str, value) -> str:

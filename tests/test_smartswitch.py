@@ -286,3 +286,68 @@ def test_android_structure(tmp_path):
     calllog = fs / "data/data/com.samsung.android.dialer/smartswitch/CALLLOG"
     assert any(p.name == "call_log.exml" for p in calllog.rglob("*"))
     assert (fs / "README.txt").is_file()
+
+
+def test_import_results_reports_and_timeline(tmp_path):
+    """A finished import is read back for the Results panel / reports, photos get the
+    EXIF analysis with the phone's times, and the Timeline shows the new sources."""
+    from core.backup_importer import results_from_output
+    from gui.timeline import load_events
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    _imp, logs, res = _import(src, out)
+    assert res["ok"], logs
+
+    fa = _load(out, "file_analysis.json")["files"]
+    cam = next(f for f in fa if f["filename"] == "20261101_101010.jpg")
+    assert cam["type"] == "image" and cam["device_path"].endswith("/DCIM/Camera/20261101_101010.jpg")
+    assert cam["sha256"] and cam["modified"]                 # phone time, not the copy's
+    assert all(f["type"] == "image" for f in fa)
+
+    results, info = results_from_output(out)
+    mods = {r.module for r in results}
+    assert {"contacts", "sms", "call_logs", "media", "notes", "clipboard",
+            "inventory", "app_usage"} <= mods
+    assert all(r.success and r.count == len(r.data) for r in results)
+    assert info["model"] == "SM-A536B" and info["imei"] == "000000000000000"
+    media = next(r for r in results if r.module == "media")
+    assert os.path.isdir(media.file_path)                   # Results shows the gallery
+
+    from core.report import generate_report
+    html = generate_report(results, info, str(out))
+    assert os.path.isfile(html)
+    from core.report import generate_pdf_report
+    assert os.path.getsize(generate_pdf_report(results, info, str(out))) > 10_000
+    assert not (out / "TEMP").exists()                      # PDF thumbnails cleaned up
+
+    srcs = {e["source"] for e in load_events(str(out))}
+    assert {"sms", "call", "photo", "note", "clip", "app", "device", "browser"} <= srcs
+
+
+def test_media_needs_free_space(tmp_path, monkeypatch):
+    """Media are not copied when they would fill the output disk; the rest goes on."""
+    import collections
+    import core.backup_importer as bi
+    src = ss_builder.build_mobile(str(tmp_path))
+    out = tmp_path / "out"
+    usage = collections.namedtuple("usage", "total used free")
+    monkeypatch.setattr(bi.shutil, "disk_usage", lambda p: usage(10 ** 9, 10 ** 9, 10 ** 6))
+    _imp, logs, res = _import(src, out, ["bkp_media", "bkp_calls"])
+    assert res["ok"]
+    summary = _load(out, "import_summary.json")["modules"]
+    assert not summary["bkp_media"]["ok"] and "GB" in summary["bkp_media"]["error"]
+    assert summary["bkp_calls"]["ok"]
+    assert not (out / "media_backup").exists()
+
+
+def test_import_always_reports_done(tmp_path, monkeypatch):
+    """An unexpected error after the modules still ends the run (GUI must not hang)."""
+    import core.backup_importer as bi
+    src = ss_builder.build_mobile(str(tmp_path))
+
+    def boom(self, log):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(bi.BackupImporter, "_write_inventory", boom)
+    _imp, logs, res = _import(src, tmp_path / "out", ["bkp_calls"])
+    assert res == {"ok": False, "msg": "boom"}
+    assert not (tmp_path / "out" / "TEMP").exists()

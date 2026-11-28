@@ -20,7 +20,8 @@
 - **Samsung Smart Switch backups** (PC / Mac and the phone app's SD card / USB backups) – decrypted:
   contacts, calls, messages, Wi-Fi, apps, Samsung Notes, photos / videos / files with original paths,
   device activity logs (app usage, Bluetooth, places, visited pages, clipboard…), a full inventory of
-  the backup; export also to CSV / Excel / HTML and optionally in the Android folder structure
+  the backup; shown in Results, the Timeline, the Map, Search and the HTML / PDF report; export
+  also to CSV / Excel / HTML and optionally in the Android folder structure
   ([format notes](docs/smartswitch-mobile-format.md)). Other backup formats: not available yet
   (see [limitations](#status-and-limitations))
 - **iOS** – live extraction (pymobiledevice3), iTunes/Finder backups **including encrypted backups**

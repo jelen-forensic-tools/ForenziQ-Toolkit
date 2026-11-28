@@ -578,10 +578,11 @@ class Extractor:
 
     # ── File Analysis (EXIF + metadata) ──────────────────────────────────────
 
-    def _extract_file_analysis(self, r: ExtractionResult):
+    def _extract_file_analysis(self, r: ExtractionResult, search_dirs: list | None = None):
         """
-        Analyse files from already pulled data (media/ or user_data_tree/).
-        If no pulled data exists, pull sample images from /sdcard/DCIM.
+        Analyse files from already pulled data (media/ or user_data_tree/, or the
+        given search_dirs). If no pulled data exists and a device is connected,
+        pull sample images from /sdcard/DCIM.
         Extracts EXIF metadata (GPS, date, camera) and basic stat metadata.
         """
         from PIL import Image, ExifTags, TiffImagePlugin
@@ -722,7 +723,7 @@ class Extractor:
 
         # ── Find files to analyse ─────────────────────────────────────────────
 
-        search_dirs = [
+        search_dirs = search_dirs or [
             os.path.join(self.output_dir, "media"),
             os.path.join(self.output_dir, "user_data_tree"),
         ]
@@ -744,7 +745,7 @@ class Extractor:
 
         # If no media was pulled, pull sample images from DCIM
         temp_dir = None
-        if not image_files:
+        if not image_files and self.adb is not None:
             temp_dir = os.path.join(self.output_dir, "_exif_tmp")
             os.makedirs(temp_dir, exist_ok=True)
             paths_raw = self.adb.shell(

@@ -7,6 +7,7 @@ import os
 import sys
 import datetime
 from pathlib import Path
+from typing import Callable, Optional
 from tkinter import filedialog
 import customtkinter as ctk
 from PIL import Image
@@ -58,9 +59,12 @@ FORMAT_META: dict[str, tuple[str, str, str]] = {
 
 
 class BackupImportPanel(ctk.CTkFrame):
-    def __init__(self, master, accent: str = ACCENT, **kwargs):
+    def __init__(self, master, accent: str = ACCENT,
+                 on_finished: Optional[Callable] = None, **kwargs):
         super().__init__(master, fg_color="transparent", **kwargs)
         self.accent = accent
+        # called with the output folder after a successful import (Results, Timeline…)
+        self._on_finished = on_finished
         self._selected_fmt = ctk.StringVar(value="auto")
         self._fmt_btns: dict[str, ctk.CTkFrame] = {}
         self._backup_path: str = ""
@@ -342,6 +346,8 @@ class BackupImportPanel(ctk.CTkFrame):
                 text=("✔ " if success else "■ " if "zastaven" in msg.lower() or "stopped" in msg.lower() else "✗ ") + msg,
                 text_color=color,
             )
+            if success and self._on_finished and self._output_dir:
+                self._on_finished(self._output_dir)
         self.after(0, _update)
 
     # ── Log helpers ──────────────────────────────────────────────────────────

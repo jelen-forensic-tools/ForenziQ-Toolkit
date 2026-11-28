@@ -58,6 +58,10 @@ MODULE_ICONS = {
     "app_providers":  "🔗",
     "usage_stats":    "📊",
     "termux_agent":   "🤖",
+    "clipboard":      "📋",
+    "bluetooth":      "🔵",
+    "alarms":         "⏰",
+    "inventory":      "🗂",
 }
 
 

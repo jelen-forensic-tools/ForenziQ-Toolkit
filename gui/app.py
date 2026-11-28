@@ -553,7 +553,8 @@ class ForenziQApp(ctk.CTk):
             self._settings_panel = p
         elif view == "backup":
             from .backup_panel import BackupImportPanel
-            p = BackupImportPanel(self._content, accent=ACCENT)
+            p = BackupImportPanel(self._content, accent=ACCENT,
+                                  on_finished=self._on_backup_finished)
             self._backup_panel = p
         elif view == "ios":
             from .ios_panel import iOSPanel
@@ -945,6 +946,22 @@ class ForenziQApp(ctk.CTk):
         lp = self._view_panels.get("leapp")
         if lp is not None and not lp._case_dir:
             lp.set_case(folder)
+
+    def _on_backup_finished(self, target: str):
+        """Backup import done → read its output tables back and continue like an
+        extraction: Results, HTML report (PDF / Excel on request), Timeline, Map, Search."""
+        def _worker():
+            try:
+                from core.backup_importer import results_from_output
+                results, info = results_from_output(target)
+            except Exception as e:
+                print(f"Backup results error: {e}")
+                return
+            if not results:
+                return
+            self.after(0, lambda: self._on_adump_finished(results, info, target))
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _on_adump_finished(self, results, device_info: dict, target: str):
         """Android physical dump → same flow as a live extraction (Results, reports, Timeline, Map)."""

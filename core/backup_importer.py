@@ -1354,6 +1354,54 @@ class BackupImporter:
                     pass
         return count
 
+    def _analyse_media(self, log: Callable) -> None:
+        """EXIF / GPS analysis of the copied photos (same as the live extraction) into
+        file_analysis.json – the Timeline, the Map and the report gallery read it. For a
+        mobile backup the times of the copies are replaced by those of the phone
+        (media_index.json) and each image gets its path on the phone; only images are
+        kept (all other files are listed in media_index.json)."""
+        from core.extractor import Extractor, ExtractionResult
+        base = self.output_dir / ("android_fs" if self.android_structure else "media_backup")
+        if not base.is_dir():
+            return
+        ex = Extractor(adb=None, output_dir=str(self.output_dir))
+        ex._stop_event = self._stop_event
+        r = ExtractionResult("file_analysis")
+        try:
+            ex._extract_file_analysis(r, [str(base)])
+        except Exception as e:                       # analysis is an extra – never fatal
+            log(f"  ✗ file_analysis: {e}")
+            return
+        fa_path = self.output_dir / "file_analysis.json"
+        idx_path = self.output_dir / "media_index.json"
+        if not fa_path.is_file() or not idx_path.is_file():
+            return
+        try:
+            fa = json.loads(fa_path.read_text(encoding="utf-8"))
+            index = json.loads(idx_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        by_local = {os.path.normcase(str(self.output_dir / rec["exported_as"])): rec
+                    for rec in index if isinstance(rec, dict) and rec.get("exported_as")}
+        files = []
+        for e in fa.get("files") or []:
+            if e.get("type") != "image":
+                continue
+            rec = by_local.get(os.path.normcase(os.path.abspath(e.get("path", ""))))
+            if rec:
+                # the copy's own times are not evidence – the phone's are
+                e["modified"] = rec.get("modified", "")
+                e["created"] = rec.get("taken", "")
+                e["device_path"] = rec.get("android_path", "")
+                e["sha256"] = rec.get("sha256", "")
+            files.append(e)
+        fa["files"] = files
+        s = fa.get("summary") or {}
+        s.update(total_files=len(files), other_files=0)
+        fa["summary"] = s
+        fa_path.write_text(json.dumps(fa, ensure_ascii=False, indent=2), encoding="utf-8")
+        log(t("bkp.log_exif").format(n=len(files), gps=s.get("with_gps", 0)))
+
     def _copy_mobile_media(self, roots: list[Path], media_dir: Path, log: Callable) -> int:
         """Smart Switch mobile-app backup: copy photos / videos into media_backup/ (shown
         as a gallery), audio into media_backup/audio/, documents and other user files into
@@ -1365,8 +1413,21 @@ class BackupImporter:
         sub = {"audio": "audio", "document": "files", "file": "files"}
         used: set = set()
         index: list[dict] = []
-        for root in roots:
-            items = ss.mobile_media(root)
+        all_items = [(root, ss.mobile_media(root)) for root in roots]
+        need = 0
+        for _root, items in all_items:
+            for it in items:
+                try:
+                    need += it["file"].stat().st_size
+                except OSError:
+                    pass
+        free = shutil.disk_usage(self.output_dir).free
+        reserve = 1 << 30                 # room for the other outputs and reports
+        if need + reserve > free:
+            # never fill the disk: the other modules and the reports still need room
+            raise OSError(t("bkp.err_no_space").format(
+                need=f"{(need + reserve) / 2**30:.1f}", free=f"{free / 2**30:.1f}"))
+        for root, items in all_items:
             log(t("bkp.log_ss_media").format(n=len(items)))
             for it in items:
                 if self._stopped():
@@ -1876,6 +1937,15 @@ class BackupImporter:
             self.fmt = fmt
 
         def _worker():
+            # done() must always be called, or the GUI would wait for ever
+            try:
+                _work()
+            except Exception as e:                    # e.g. the output disk is full
+                log(f"✗ {type(e).__name__}: {e}")
+                self.cleanup()
+                done(False, str(e))
+
+        def _work():
             import time
             t0 = time.time()
 
@@ -1944,6 +2014,8 @@ class BackupImporter:
                 if module == "bkp_media":
                     try:
                         count = self._copy_media(log)
+                        if count and not self._stopped():
+                            self._analyse_media(log)
                         res = ImportResult("bkp_media", True, count)
                     except Exception as e:
                         res = ImportResult("bkp_media", False, error=str(e))
@@ -1976,7 +2048,10 @@ class BackupImporter:
             }
             if self.smartswitch_info:
                 summary["smartswitch"] = self.smartswitch_info
-                self._write_inventory(log)
+                try:
+                    self._write_inventory(log)
+                except OSError as e:
+                    log(f"  ✗ backup_inventory.json: {e}")
             (self.output_dir / "import_summary.json").write_text(
                 json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
             )
@@ -2003,3 +2078,120 @@ class BackupImporter:
             done(True, t("bkp.done_msg").format(ok=ok_count, total=len(results)))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+
+# ── Results of a finished import (Results panel, reports) ─────────────────────
+
+# output file → (module key used for the icon, label i18n key); in display order
+_RESULT_FILES = (
+    ("contacts.json",            "contacts",      "mod.contacts"),
+    ("sms.json",                 "sms",           "mod.sms"),
+    ("call_logs.json",           "call_logs",     "mod.call_logs"),
+    ("media_index.json",         "media",         "mod.media"),
+    ("file_analysis.json",       "file_analysis", "mod.file_analysis"),
+    ("wifi.json",                "wifi",          "mod.wifi"),
+    ("calendar.json",            "calendar",      "bkp.mod_calendar"),
+    ("browser_history.json",     "browser",       "mod.browser"),
+    ("notes.json",               "notes",         "bkp.mod_notes"),
+    ("apps_installed.json",      "apps",          "mod.apps"),
+    ("clipboard.json",           "clipboard",     "bkp.act_clipboard"),
+    ("bluetooth_devices.json",   "bluetooth",     "bkp.act_bluetooth"),
+    ("alarms.json",              "alarms",        "bkp.act_alarms"),
+    ("samsung_pass_logins.json", "accounts",      "bkp.act_pass"),
+    ("myfiles_recent.json",      "documents",     "bkp.act_recent_files"),
+    ("myfiles_files.json",       "documents",     "bkp.act_file_index"),
+    ("samsung_app_actions.json", "app_usage",     "bkp.act_app_actions"),
+)
+
+
+class BackupResult:
+    """One output table of an import, shaped like ExtractionResult (module, label,
+    success, data, error, file_path, count) for the Results panel and the reports."""
+
+    def __init__(self, module: str, label: str, data, file_path: str, count: int | None = None):
+        self.module = module
+        self.label = label
+        self.success = True
+        self.data = data
+        self.error = ""
+        self.file_path = file_path
+        self.count = len(data) if count is None and isinstance(data, (list, dict)) else (count or 0)
+
+
+def _rs_label(table: str) -> str:
+    key = f"bkp.rs_{table}"
+    from core.i18n import has
+    return t(key) if has(key) else f"Samsung – {table}"
+
+
+def device_info_from_summary(summary: dict) -> dict:
+    """Device details for the reports from import_summary.json (Smart Switch backup
+    information: model, IMEI, Android / One UI version…)."""
+    ss: dict = {}
+    for v in (summary.get("smartswitch") or {}).values():     # backup root → its details
+        if isinstance(v, dict):
+            ss = v
+            break
+    info: dict = {}
+
+    def put(key, *names):
+        for n in names:
+            v = ss.get(n)
+            if v not in (None, ""):
+                info[key] = str(v)
+                return
+
+    put("manufacturer", "BrandName", "Vendor", "Manufacturer")
+    put("model", "ModelName", "Model", "display_name", "DisplayName")
+    put("device_name", "device_name", "DeviceName", "display_name")
+    put("android", "OsVer", "OSVersion", "AndroidVersion")
+    put("one_ui", "OneUiVer")
+    put("imei", "IMEI", "Imei")
+    put("serial", "SerialNumber", "Serial")
+    put("product_code", "ProductCode")
+    put("sales_code", "SalesCode")
+    put("backup_date", "date", "BackupDate")
+    if summary.get("format_name"):
+        info["backup_format"] = summary["format_name"]
+    if summary.get("source"):
+        info["backup_source"] = summary["source"]
+    return info
+
+
+def results_from_output(output_dir: str | Path) -> tuple[list, dict]:
+    """(results, device_info) of a finished import, read back from its output folder –
+    one result per output table, for the Results panel and the HTML / PDF reports."""
+    out = Path(output_dir)
+
+    def load(name):
+        try:
+            return json.loads((out / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    results: list = []
+    for name, module, label_key in _RESULT_FILES:
+        data = load(name)
+        if isinstance(data, dict) and isinstance(data.get("files"), list):
+            data = data["files"]                       # file_analysis.json
+        if not isinstance(data, list) or not data:
+            continue
+        fp = str(out / name)
+        if module == "media" and (out / "media_backup").is_dir():
+            fp = str(out / "media_backup")             # Results panel shows the gallery
+        results.append(BackupResult(module, t(label_key), data, fp))
+    for p in sorted(out.glob("samsung_*.json")):
+        if p.name in ("samsung_pass_logins.json", "samsung_app_actions.json"):
+            continue
+        data = load(p.name)
+        if isinstance(data, list) and data:
+            results.append(BackupResult("app_usage", _rs_label(p.stem[len("samsung_"):]),
+                                        data, str(p)))
+    inv = load("backup_inventory.json")
+    if isinstance(inv, dict) and inv.get("categories"):
+        rows = [{k: (", ".join(map(str, v)) if isinstance(v, list) else v)
+                 for k, v in c.items()} for c in inv["categories"]]
+        results.append(BackupResult("inventory", t("bkp.res_inventory"), rows,
+                                    str(out / "backup_inventory.json")))
+    summary = load("import_summary.json")
+    return results, device_info_from_summary(summary if isinstance(summary, dict) else {})

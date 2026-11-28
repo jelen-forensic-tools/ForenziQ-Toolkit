@@ -20,7 +20,8 @@
 - **Zálohy Samsung Smart Switch** (z PC / Macu i z aplikace v telefonu na SD kartu / USB) – dešifrované:
   kontakty, hovory, zprávy, Wi-Fi, aplikace, Samsung Notes, fotky / videa / soubory s původními cestami,
   deníky aktivity zařízení (používání aplikací, Bluetooth, místa, navštívené stránky, schránka…), úplný
-  soupis zálohy; export i do CSV / Excelu / HTML a volitelně ve struktuře složek Androidu
+  soupis zálohy; zobrazí se ve Výsledcích, na Časové ose, Mapě, v Hledání i v HTML / PDF reportu;
+  export i do CSV / Excelu / HTML a volitelně ve struktuře složek Androidu
   ([popis formátu](docs/smartswitch-mobile-format.md)). Ostatní formáty záloh: zatím nedostupné
   (viz [omezení](#stav-a-omezení))
 - **iOS** – živá extrakce (pymobiledevice3), zálohy iTunes/Finder **včetně šifrovaných** (WhatsApp,
