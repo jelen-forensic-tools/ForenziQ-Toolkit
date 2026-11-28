@@ -21,11 +21,11 @@ import datetime as dt
 import getpass
 import json
 import os
-import re
 import sqlite3
 from typing import Iterable, Optional
 
 from . import search_index as si
+from .pathsafe import safe_component
 
 TAGS_NAME = "tags.sqlite"
 AUDIT_NAME = "audit.jsonl"
@@ -307,8 +307,8 @@ def keyword_dir() -> str:
 
 
 def _safe_name(name: str) -> str:
-    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
-    return s[:80] or "list"
+    s = safe_component(name.strip())[:80].rstrip(" .")
+    return "list" if s in ("", "_") else s
 
 
 def list_keyword_lists() -> list[str]:

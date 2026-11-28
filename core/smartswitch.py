@@ -49,6 +49,8 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Callable, Optional
 
+from .pathsafe import safe_relpath
+
 MARKER = "backupHistoryInfo.xml"
 # Root markers of backups made by the mobile app (SD card / USB storage)
 MOBILE_MARKERS = ("smartswitchbackupinf.bk", "smartswitchbackupinfo.bk", "smartswitchbackup.bk",
@@ -825,18 +827,12 @@ def android_path(item: dict) -> str:
     return p
 
 
-_WIN_BAD = re.compile(r'[<>:"|?*\x00-\x1f]')
-
-
 def local_parts(android: str) -> list[str]:
-    """Path parts of an Android path usable on Windows (reserved characters replaced,
-    trailing dots / spaces removed - Windows would drop them silently)."""
-    out = []
-    for part in android.strip("/").split("/"):
-        part = _WIN_BAD.sub("_", part).rstrip(". ")
-        if part and part not in (".", ".."):
-            out.append(part)
-    return out
+    """Path parts of an Android path usable on Windows (reserved characters and device
+    names replaced, trailing dots / spaces removed - Windows would drop them silently,
+    no '..' traversal)."""
+    rel = safe_relpath(android, backslash_is_separator=False)
+    return rel.split("/") if rel else []
 
 
 _APK_SUFFIXES = (".enc", ".penc", ".fuedata", ".data", ".apk")

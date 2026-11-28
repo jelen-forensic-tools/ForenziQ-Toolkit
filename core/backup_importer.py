@@ -32,6 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 from core.i18n import t
+from core.pathsafe import safe_extract_tar
 
 
 # ── Formats and modules ───────────────────────────────────────────────────────
@@ -357,27 +358,6 @@ def extract_android_backup(src: Path, offset: int, tar_out: Path,
                 tail = inflater.decompress(tail) + inflater.flush()
             out.write(tail)
     return {"version": version, "compressed": compressed, "encryption": encryption or "none"}
-
-
-def safe_extract_tar(tar: tarfile.TarFile, dest: str) -> int:
-    """Extract a tar from an untrusted backup without path traversal or links
-    pointing outside `dest` (tarfile 'data' filter). Members that cannot be
-    extracted safely are skipped. Returns the number of extracted members."""
-    n = 0
-    use_filter = hasattr(tarfile, "data_filter")
-    for member in tar:
-        try:
-            if use_filter:
-                tar.extract(member, dest, filter="data")
-            else:
-                name = member.name.replace("\\", "/")
-                if name.startswith("/") or ".." in name.split("/") or member.issym() or member.islnk():
-                    continue
-                tar.extract(member, dest)
-            n += 1
-        except Exception:
-            continue
-    return n
 
 
 def _open_db(path: Path) -> Optional[sqlite3.Connection]:

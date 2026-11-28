@@ -182,7 +182,7 @@
   "core.backup_importer": {
    "module": "core.backup_importer",
    "path": "core/backup_importer.py",
-   "lines": 2404,
+   "lines": 2384,
    "doc": "core/backup_importer.py – Import and extraction of data from mobile backups.",
    "classes": [
     {
@@ -220,7 +220,6 @@
     "find_ab_offset",
     "ab_is_encrypted",
     "extract_android_backup",
-    "safe_extract_tar",
     "smartswitch_folder",
     "device_info_from_summary",
     "results_from_output"
@@ -308,7 +307,7 @@
   "core.extractor": {
    "module": "core.extractor",
    "path": "core/extractor.py",
-   "lines": 1998,
+   "lines": 1983,
    "doc": "",
    "classes": [
     {
@@ -364,7 +363,7 @@
   "core.ios_backup_parser": {
    "module": "core.ios_backup_parser",
    "path": "core/ios_backup_parser.py",
-   "lines": 1025,
+   "lines": 1026,
    "doc": "core/ios_backup_parser.py — Parses iTunes/Finder iOS backups (unencrypted and encrypted).",
    "classes": [
     {
@@ -442,7 +441,7 @@
   "core.ios_ramdisk": {
    "module": "core.ios_ramdisk",
    "path": "core/ios_ramdisk.py",
-   "lines": 319,
+   "lines": 320,
    "doc": "core/ios_ramdisk.py — Forensic acquisition from a booted SSH ramdisk",
    "classes": [
     {
@@ -497,11 +496,15 @@
   "core.pathsafe": {
    "module": "core.pathsafe",
    "path": "core/pathsafe.py",
-   "lines": 20,
+   "lines": 92,
    "doc": "Helpers for turning names taken from evidence into safe local paths.",
    "classes": [],
    "functions": [
-    "safe_component"
+    "safe_component",
+    "safe_relpath",
+    "safe_join",
+    "unique_path",
+    "safe_extract_tar"
    ],
    "group": "core"
   },
@@ -742,7 +745,7 @@
   "core.smartswitch": {
    "module": "core.smartswitch",
    "path": "core/smartswitch.py",
-   "lines": 1182,
+   "lines": 1178,
    "doc": "core/smartswitch.py — Samsung Smart Switch (PC / external storage) backups.",
    "classes": [
     {
@@ -1503,6 +1506,24 @@
    ],
    "group": "tests"
   },
+  "tests.test_pathsafe": {
+   "module": "tests.test_pathsafe",
+   "path": "tests/test_pathsafe.py",
+   "lines": 120,
+   "doc": "Safe local paths for names that come from phones and backups (core/pathsafe.py).",
+   "classes": [],
+   "functions": [
+    "test_safe_component",
+    "test_safe_relpath",
+    "test_safe_join_stays_inside",
+    "test_unique_path",
+    "test_safe_extract_tar_blocks_traversal",
+    "test_safe_extract_tar_stops",
+    "test_smartswitch_local_parts",
+    "test_keyword_list_names"
+   ],
+   "group": "tests"
+  },
   "tests.test_report_columns": {
    "module": "tests.test_report_columns",
    "path": "tests/test_report_columns.py",
@@ -1736,7 +1757,7 @@
    "dst": "core.export_formats",
    "lazy": true,
    "lines": [
-    2255
+    2235
    ]
   },
   {
@@ -1744,8 +1765,8 @@
    "dst": "core.extractor",
    "lazy": true,
    "lines": [
-    1506,
-    1506
+    1486,
+    1486
    ]
   },
   {
@@ -1754,7 +1775,15 @@
    "lazy": false,
    "lines": [
     34,
-    2314
+    2294
+   ]
+  },
+  {
+   "src": "core.backup_importer",
+   "dst": "core.pathsafe",
+   "lazy": false,
+   "lines": [
+    35
    ]
   },
   {
@@ -1762,21 +1791,21 @@
    "dst": "core.smartswitch",
    "lazy": true,
    "lines": [
-    462,
-    488,
-    536,
-    594,
-    632,
-    1480,
-    1555,
-    1679,
-    1713,
-    1748,
-    1809,
-    1860,
-    1900,
-    1940,
-    1998
+    442,
+    468,
+    516,
+    574,
+    612,
+    1460,
+    1535,
+    1659,
+    1693,
+    1728,
+    1789,
+    1840,
+    1880,
+    1920,
+    1978
    ]
   },
   {
@@ -1784,8 +1813,8 @@
    "dst": "core.smartswitch_inventory",
    "lazy": true,
    "lines": [
-    1941,
-    1967
+    1921,
+    1947
    ]
   },
   {
@@ -1793,7 +1822,7 @@
    "dst": "core.version",
    "lazy": true,
    "lines": [
-    2213
+    2193
    ]
   },
   {
@@ -1814,10 +1843,18 @@
   },
   {
    "src": "core.case_tags",
-   "dst": "core.search_index",
+   "dst": "core.pathsafe",
    "lazy": false,
    "lines": [
     28
+   ]
+  },
+  {
+   "src": "core.case_tags",
+   "dst": "core.search_index",
+   "lazy": false,
+   "lines": [
+    27
    ]
   },
   {
@@ -1862,6 +1899,17 @@
    ]
   },
   {
+   "src": "core.extractor",
+   "dst": "core.pathsafe",
+   "lazy": false,
+   "lines": [
+    9,
+    9,
+    9,
+    9
+   ]
+  },
+  {
    "src": "core.ios_backup_parser",
    "dst": "core.i18n",
    "lazy": false,
@@ -1875,7 +1923,16 @@
    "dst": "core.ios_backup_crypto",
    "lazy": true,
    "lines": [
-    264
+    265
+   ]
+  },
+  {
+   "src": "core.ios_backup_parser",
+   "dst": "core.pathsafe",
+   "lazy": false,
+   "lines": [
+    26,
+    26
    ]
   },
   {
@@ -1910,6 +1967,15 @@
    "lines": [
     28,
     28
+   ]
+  },
+  {
+   "src": "core.ios_ramdisk",
+   "dst": "core.pathsafe",
+   "lazy": false,
+   "lines": [
+    29,
+    29
    ]
   },
   {
@@ -2135,6 +2201,14 @@
    "lazy": false,
    "lines": [
     22
+   ]
+  },
+  {
+   "src": "core.smartswitch",
+   "dst": "core.pathsafe",
+   "lazy": false,
+   "lines": [
+    52
    ]
   },
   {
@@ -3053,6 +3127,34 @@
    ]
   },
   {
+   "src": "tests.test_pathsafe",
+   "dst": "core.case_tags",
+   "lazy": true,
+   "lines": [
+    115
+   ]
+  },
+  {
+   "src": "tests.test_pathsafe",
+   "dst": "core.pathsafe",
+   "lazy": false,
+   "lines": [
+    8,
+    8,
+    8,
+    8,
+    8
+   ]
+  },
+  {
+   "src": "tests.test_pathsafe",
+   "dst": "core.smartswitch",
+   "lazy": true,
+   "lines": [
+    107
+   ]
+  },
+  {
    "src": "tests.test_report_columns",
    "dst": "core.report_columns",
    "lazy": false,
@@ -3292,6 +3394,7 @@
    "tests.test_evidence_and_exports",
    "tests.test_ios_backup",
    "tests.test_leapp",
+   "tests.test_pathsafe",
    "tests.test_smartswitch"
   ],
   "reportlab": [

@@ -654,7 +654,7 @@ class AndroidDumpAnalyzer:
                     texts.append(prt["text"])
                 elif ct != "application/smil" and prt.get("_data"):
                     fs_p = self._android_path(prt["_data"])
-                    name = f"{m['_id']}_{os.path.basename(prt.get('cl') or prt['_data'])}"
+                    name = safe_component(f"{m['_id']}_{os.path.basename(prt.get('cl') or prt['_data'])}")
                     if fs_p and self._save(fs_p, os.path.join(att_dir, name)):
                         atts.append(name)
             out.append({

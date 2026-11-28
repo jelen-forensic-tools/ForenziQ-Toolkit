@@ -26,6 +26,7 @@ import datetime
 from typing import Callable, Optional
 
 from .i18n import t, has
+from .pathsafe import safe_join, unique_path
 
 try:
     import paramiko
@@ -269,7 +270,7 @@ class iOSRamdiskAcquirer:
 
     def _pull_file(self, remote: str, out_dir: str, res: RamdiskResult):
         name = os.path.basename(remote)
-        local = os.path.join(out_dir, name)
+        local = unique_path(safe_join(out_dir, name))
         self._log(t("x.copying").format(name=name))
         self._sftp.get(remote, local)
         res.data.append(self._file_meta(local, remote))
@@ -287,11 +288,11 @@ class iOSRamdiskAcquirer:
                 return
             rpath = f"{remote_dir}/{e.filename}"
             if stat.S_ISDIR(e.st_mode):
-                sub = os.path.join(out_dir, e.filename)
+                sub = safe_join(out_dir, e.filename)
                 os.makedirs(sub, exist_ok=True)
                 self._pull_dir(rpath, sub, res, depth + 1)
             else:
-                local = os.path.join(out_dir, e.filename)
+                local = unique_path(safe_join(out_dir, e.filename))
                 try:
                     self._log(t("x.copying").format(name=e.filename))
                     self._sftp.get(rpath, local)

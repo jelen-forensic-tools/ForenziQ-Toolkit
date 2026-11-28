@@ -6,6 +6,7 @@ import datetime
 from typing import Callable, Optional
 from .adb_manager import ADBManager
 from .i18n import t, has
+from .pathsafe import safe_component, safe_extract_tar, safe_join, unique_path
 
 
 EXTRACTION_MODULES = {
@@ -374,10 +375,10 @@ class Extractor:
                 break
             # Keep the name unique (files with the same name in different
             # folders would otherwise overwrite each other).
-            filename = os.path.basename(remote_path)
+            filename = safe_component(os.path.basename(remote_path))
             if filename in used_names:
                 stem, ext = os.path.splitext(filename)
-                parent = os.path.basename(os.path.dirname(remote_path))
+                parent = safe_component(os.path.basename(os.path.dirname(remote_path)))
                 filename = f"{stem}_{parent}{ext}"
                 n = 1
                 while filename in used_names:
@@ -428,8 +429,8 @@ class Extractor:
         for remote_path in files:
             if self._stopped():
                 break
-            filename = os.path.basename(remote_path)
-            local_path = os.path.join(docs_dir, filename)
+            filename = safe_component(os.path.basename(remote_path))
+            local_path = unique_path(os.path.join(docs_dir, filename))
             if self.adb.pull(remote_path, local_path):
                 pulled += 1
             remaining = total - pulled
@@ -551,7 +552,7 @@ class Extractor:
                 break
 
             remote = f"/sdcard/{name}"
-            local = os.path.join(tree_dir, name)
+            local = safe_join(tree_dir, name)
 
             self._log(t("ext.sdcard_copying").format(i=i, total=total, name=name))
             ok, err_msg = self.adb.pull_err(remote, local, timeout=None)
@@ -1312,7 +1313,7 @@ class Extractor:
                 if self._stopped():
                     break
                 remote = f"{trash_path}/{fname}"
-                local = os.path.join(trash_dir, fname)
+                local = unique_path(safe_join(trash_dir, fname))
                 if self.adb.pull(remote, local):
                     results["recovered"]["trash_files"].append({
                         "filename": fname,
@@ -1393,18 +1394,9 @@ class Extractor:
             data = zlib.decompress(raw) if compressed else raw
             tar = tarfile.open(fileobj=io.BytesIO(data))
 
-            extracted_files = []
-            db_files = []
-            for member in tar.getmembers():
-                if self._stopped():
-                    break
-                try:
-                    tar.extract(member, extracted_dir, set_attrs=False)
-                    extracted_files.append(member.name)
-                    if member.name.endswith(".db"):
-                        db_files.append(os.path.join(extracted_dir, member.name))
-                except Exception:
-                    pass
+            extracted_files = safe_extract_tar(tar, extracted_dir, self._stopped)
+            db_files = [os.path.join(extracted_dir, *n.split("/"))
+                        for n in extracted_files if n.endswith(".db")]
 
         except zlib.error:
             msg = t("x.ab_corrupt") + "\n" + t("x.skip")
@@ -1537,16 +1529,9 @@ class Extractor:
         db_files = []
         try:
             with tarfile.open(local_archive, "r:gz") as tar:
-                for member in tar.getmembers():
-                    if self._stopped():
-                        break
-                    try:
-                        tar.extract(member, extracted_dir, set_attrs=False)
-                        extracted_files.append(member.name)
-                        if member.name.endswith(".db"):
-                            db_files.append(os.path.join(extracted_dir, member.name))
-                    except Exception:
-                        pass
+                extracted_files = safe_extract_tar(tar, extracted_dir, self._stopped)
+            db_files = [os.path.join(extracted_dir, *n.split("/"))
+                        for n in extracted_files if n.endswith(".db")]
         except Exception as e:
             msg = t("x.extract_failed").format(e=e) + "\n" + t("x.skip")
             if self._on_notify:

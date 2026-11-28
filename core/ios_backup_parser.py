@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .i18n import t, has
+from .pathsafe import safe_join, unique_path
 
 # Default iTunes backup locations on Windows
 _BACKUP_DIRS = [
@@ -697,9 +698,9 @@ class iOSBackupParser:
                 continue
             filename = os.path.basename(rel_path)
             subdir = os.path.dirname(rel_path.replace("Media/DCIM/", "", 1))
-            dest_dir = os.path.join(photos_dir, subdir)
+            dest_dir = safe_join(photos_dir, subdir)
             os.makedirs(dest_dir, exist_ok=True)
-            dest = os.path.join(dest_dir, filename)
+            dest = unique_path(safe_join(dest_dir, filename))
             try:
                 shutil.copy2(src, dest)
                 data.append({"filename": filename, "path": rel_path})
