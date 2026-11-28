@@ -14,7 +14,7 @@ from PIL import Image
 from core.i18n import t
 from .iconset import module_icon
 from . import theme as th
-from core.backup_importer import (BackupImporter, BACKUP_FORMATS, IMPORT_MODULES, _fmt_label,
+from core.backup_importer import (BackupImporter, smartswitch_folder, BACKUP_FORMATS, IMPORT_MODULES, _fmt_label,
                                   _mod_label, format_available)
 from core.export_formats import EXPORT_FORMATS
 
@@ -232,8 +232,10 @@ class BackupImportPanel(ctk.CTkFrame):
         path = filedialog.askopenfilename(
             title=t("bkp.pick_file_title"),
             filetypes=[
-                (t("bkp.all_backups"), "*.zip *.hbk *.bak *.bk *.ab *.gz *.tar *.tgz *.nbr *.lbf"),
-                ("Samsung SmartSwitch", "*.zip"),
+                (t("bkp.all_backups"), "*.zip *.hbk *.bak *.bk *.enc *.ab *.gz *.tar *.tgz "
+                                       "*.nbr *.lbf backupHistoryInfo.xml"),
+                ("Samsung Smart Switch", "SmartSwitchBackup.bk SmartSwitchBackup.enc "
+                                         "backupHistoryInfo.xml *.zip"),
                 ("Huawei HiSuite",      "*.hbk"),
                 ("MIUI Backup",         "*.bak"),
                 ("Sony Xperia",         "*.bk"),
@@ -251,6 +253,8 @@ class BackupImportPanel(ctk.CTkFrame):
             self._set_backup_path(path)
 
     def _set_backup_path(self, path: str):
+        # the info file of a Smart Switch backup stands for its whole folder
+        path = str(smartswitch_folder(path))
         self._backup_path = path
         p = Path(path)
         name = p.name if p.is_file() else p.name or str(p)

@@ -396,6 +396,22 @@ def _safe_query(conn: sqlite3.Connection, sql: str, params=()) -> list:
         return []
 
 
+# Files of a Smart Switch backup folder that a user may pick instead of the folder:
+# the info files of the phone app (SD card / USB) and of Smart Switch PC / Mac
+_SS_ENTRY_FILES = ("smartswitchbackup.bk", "smartswitchbackup.enc", "smartswitchbackupinf.bk",
+                   "smartswitchbackupinfo.bk", "smartswitchbackup.json", "backuphistoryinfo.xml")
+
+
+def smartswitch_folder(path) -> Path:
+    """The backup folder when *path* is the info file of a Smart Switch backup (the data
+    are in the category folders next to it, the .bk file alone holds only the device
+    and category details); otherwise *path* unchanged."""
+    p = Path(path)
+    if str(path) and p.name.lower() in _SS_ENTRY_FILES and p.is_file():
+        return p.parent
+    return p
+
+
 def _human_bytes(n: int) -> str:
     for unit in ("B", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
@@ -410,7 +426,7 @@ class BackupImporter:
     def __init__(self, backup_path: str, output_dir: str, fmt: str = "auto",
                  password: str = "", export_formats=(), android_structure: bool = False,
                  allow_no_password: bool = False, hash_source: bool = True):
-        self.backup_path = Path(backup_path)
+        self.backup_path = smartswitch_folder(backup_path)
         # SHA-256 of every source file before anything is read (source_manifest.json)
         self.hash_source = bool(hash_source)
         self.output_dir = Path(output_dir)

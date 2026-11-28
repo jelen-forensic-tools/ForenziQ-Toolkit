@@ -448,3 +448,19 @@ def test_mobile_password_dummy_format():
     d = ss.mobile_password_dummy("tajne123")
     assert len(d) == 64 and d == d.upper() and int(d, 16) >= 0
     assert d != ss.mobile_password_dummy("tajne124")
+
+
+def test_info_file_opens_the_whole_backup(tmp_path):
+    """Picking SmartSwitchBackup.bk (or .enc / backupHistoryInfo.xml) imports the folder
+    it is in – not a Sony .bk backup."""
+    from pathlib import Path
+    from core.backup_importer import smartswitch_folder
+    src = Path(ss_builder.build_mobile(str(tmp_path))) / "1767348000000"
+    info = src / "SmartSwitchBackup.bk"
+    assert smartswitch_folder(info) == src
+    assert smartswitch_folder(src) == src
+    imp = BackupImporter(str(info), str(tmp_path / "out"))
+    assert imp.backup_path == src and imp.detect_format() == "samsung"
+    other = tmp_path / "phone.bk"
+    other.write_bytes(b"x")
+    assert BackupImporter(str(other), "").detect_format() == "sony"
