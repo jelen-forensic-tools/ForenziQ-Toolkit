@@ -1,5 +1,6 @@
 import customtkinter as ctk
 import threading
+import json
 import datetime
 import os
 import sys
@@ -963,18 +964,20 @@ class ForenziQApp(ctk.CTk):
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _on_adump_finished(self, results, device_info: dict, target: str):
+    def _on_adump_finished(self, results, device_info: dict, target: str,
+                           make_report: bool = True):
         """Android physical dump → same flow as a live extraction (Results, reports, Timeline, Map)."""
         self._extraction_results = results
         self.output_dir = target
         self.device_info = device_info
 
         def _worker():
-            try:
-                from core.report import generate_report
-                generate_report(results, device_info, target)
-            except Exception as e:
-                print(f"HTML report error: {e}")
+            if make_report:
+                try:
+                    from core.report import generate_report
+                    generate_report(results, device_info, target)
+                except Exception as e:
+                    print(f"HTML report error: {e}")
             self.after(0, _show)
 
         def _show():
@@ -992,11 +995,43 @@ class ForenziQApp(ctk.CTk):
     def _update_results_panel(self, results):
         self._results_panel.update_results(results)
 
+    def _ensure_results(self) -> bool:
+        """Results for the report buttons. When none are loaded (the app was restarted
+        after an import, or the results came from elsewhere) they are read back from an
+        output folder: the current import folder, else one the user picks."""
+        if self._extraction_results and self.output_dir:
+            return True
+        folder = ""
+        if self.output_dir and os.path.isfile(os.path.join(self.output_dir, "import_summary.json")):
+            folder = self.output_dir
+        if not folder:
+            from tkinter import filedialog
+            folder = filedialog.askdirectory(title=t("rpt.pick_folder"))
+            if not folder:
+                return False
+        try:
+            from core.backup_importer import results_from_output
+            results, info = results_from_output(folder)
+        except Exception as e:
+            self._show_error(str(e))
+            return False
+        if not results:
+            self._show_error(t("err.no_results_folder"))
+            return False
+        if not info:
+            try:
+                with open(os.path.join(folder, "device_info.json"), encoding="utf-8") as f:
+                    loaded = json.load(f)
+                info = loaded if isinstance(loaded, dict) else {}
+            except (OSError, ValueError):
+                info = {}
+        self._on_adump_finished(results, info, folder, make_report=False)
+        return True
+
     # ── Export PDF ───────────────────────────────────────────────────────────
 
     def _export_pdf(self):
-        if not self._extraction_results or not self.output_dir:
-            self._show_error(t("err.no_extraction"))
+        if not self._ensure_results():
             return
 
         case_meta = getattr(self, "_case_meta", None)
@@ -1019,8 +1054,7 @@ class ForenziQApp(ctk.CTk):
             os.startfile(path)
 
     def _export_excel(self):
-        if not self._extraction_results or not self.output_dir:
-            self._show_error(t("err.no_extraction"))
+        if not self._ensure_results():
             return
 
         def _worker():
@@ -1117,15 +1151,16 @@ class ForenziQApp(ctk.CTk):
         return None, None
 
     def _open_report(self):
-        if not self.output_dir:
-            return
-        report = os.path.join(self.output_dir, "report.html")
-        results = getattr(self, "_extraction_results", None)
-        if not results:
-            # e.g. a backup/iOS flow that wrote its own report.html – just open it
-            if os.path.exists(report):
+        if not self._extraction_results:
+            report = os.path.join(self.output_dir or "", "report.html")
+            if self.output_dir and os.path.exists(report) and not os.path.isfile(
+                    os.path.join(self.output_dir, "import_summary.json")):
+                # e.g. an iOS flow that wrote its own report.html – just open it
                 os.startfile(report)
-            return
+                return
+            if not self._ensure_results():
+                return
+        results = self._extraction_results
         case_meta = getattr(self, "_case_meta", None)
 
         # Re-generate so the report reflects the current case details and Settings
