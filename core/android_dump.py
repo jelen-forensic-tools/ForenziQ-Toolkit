@@ -31,7 +31,7 @@ from .adump.ext4 import Ext4, Ext4Error, fmt_ts
 from .adump.f2fs import F2FS
 from .adump.image import SubReader, list_partitions, open_image, pick_userdata
 from .contacts_xlsx import write_name_numbers_xlsx
-from .s30.export import safe_component
+from .pathsafe import safe_component
 from .extractor import ExtractionResult
 from .i18n import t
 

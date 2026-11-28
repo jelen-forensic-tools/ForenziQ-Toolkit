@@ -487,6 +487,17 @@
    ],
    "group": "core"
   },
+  "core.pathsafe": {
+   "module": "core.pathsafe",
+   "path": "core/pathsafe.py",
+   "lines": 20,
+   "doc": "Helpers for turning names taken from evidence into safe local paths.",
+   "classes": [],
+   "functions": [
+    "safe_component"
+   ],
+   "group": "core"
+  },
   "core.report": {
    "module": "core.report",
    "path": "core/report.py",
@@ -1046,30 +1057,6 @@
    "functions": [],
    "group": "gui"
   },
-  "gui.result_detail": {
-   "module": "gui.result_detail",
-   "path": "gui/result_detail.py",
-   "lines": 300,
-   "doc": "",
-   "classes": [
-    {
-     "name": "ResultDetailDialog",
-     "methods": 9,
-     "bases": [
-      "ctk.CTkToplevel"
-     ]
-    },
-    {
-     "name": "_RowDetailDialog",
-     "methods": 1,
-     "bases": [
-      "ctk.CTkToplevel"
-     ]
-    }
-   ],
-   "functions": [],
-   "group": "gui"
-  },
   "gui.results_panel": {
    "module": "gui.results_panel",
    "path": "gui/results_panel.py",
@@ -1595,7 +1582,7 @@
   },
   {
    "src": "core.android_dump",
-   "dst": "core.s30.export",
+   "dst": "core.pathsafe",
    "lazy": false,
    "lines": [
     34
@@ -2555,15 +2542,6 @@
    ]
   },
   {
-   "src": "gui.result_detail",
-   "dst": "core.i18n",
-   "lazy": false,
-   "lines": [
-    6,
-    6
-   ]
-  },
-  {
    "src": "gui.results_panel",
    "dst": "core.case_tags",
    "lazy": false,
@@ -3054,7 +3032,6 @@
    "gui.leapp_panel",
    "gui.logo",
    "gui.map_panel",
-   "gui.result_detail",
    "gui.results_panel",
    "gui.s30_panel",
    "gui.scroll_dropdown",
