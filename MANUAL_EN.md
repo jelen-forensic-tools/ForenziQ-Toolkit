@@ -79,7 +79,6 @@ The user interface is available in **English** (default) and **Czech**.
 | Pillow | Images, EXIF metadata, thumbnails |
 | reportlab | PDF reports |
 | openpyxl | Excel export |
-| deepdiff | Backup comparison |
 | tkintermapview | GPS map |
 | cryptography | Decrypting encrypted iOS backups |
 | pymobiledevice3 *(optional)* | Live iOS extraction |

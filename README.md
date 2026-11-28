@@ -100,7 +100,6 @@ See the [User Guide](MANUAL_EN.md) for step-by-step instructions for every modul
 | Pillow | Images, EXIF metadata |
 | ReportLab | PDF reports |
 | openpyxl | Excel export |
-| deepdiff | Backup comparison |
 | tkintermapview | Interactive map (OpenStreetMap) |
 | cryptography | Decrypting encrypted iOS backups |
 | SQLite FTS5 (built-in) | Search index |

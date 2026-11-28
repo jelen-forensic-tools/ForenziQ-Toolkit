@@ -80,7 +80,6 @@ Rozhraní je v **angličtině** (výchozí) a v **češtině** – přepínač E
 | Pillow | Obrázky, EXIF metadata, náhledy |
 | reportlab | PDF reporty |
 | openpyxl | Export do Excelu |
-| deepdiff | Porovnání záloh |
 | tkintermapview | Mapa GPS |
 | cryptography | Dešifrování šifrovaných iOS záloh |
 | pymobiledevice3 *(volitelný)* | Živá extrakce iOS |

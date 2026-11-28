@@ -3,7 +3,6 @@ Pillow==11.2.1
 pillow-heif==1.8.1  # HEIC/HEIF photos (iPhone) – previews in the GUI and PDF report, EXIF analysis
 reportlab==4.2.2
 openpyxl==3.1.5
-deepdiff==8.1.1
 tkintermapview==1.29
 # iOS device communication (optional – required only for live iOS extraction)
 cryptography  # decryption of encrypted iOS backups (AES, RFC 3394)

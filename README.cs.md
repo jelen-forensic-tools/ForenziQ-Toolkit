@@ -100,7 +100,6 @@ Podrobný postup pro každý modul najdete v [uživatelské příručce](MANUAL_
 | Pillow | Obrázky, EXIF metadata |
 | ReportLab | PDF reporty |
 | openpyxl | Export do Excelu |
-| deepdiff | Porovnání záloh |
 | tkintermapview | Interaktivní mapa (OpenStreetMap) |
 | cryptography | Dešifrování šifrovaných iOS záloh |
 | SQLite FTS5 (součást Pythonu) | Index hledání |

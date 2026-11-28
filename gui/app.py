@@ -7,7 +7,7 @@ import sys
 from tkinter import filedialog
 # Note: panels, the extractor and the report are imported only on first use
 # (see _build_panel and the individual handlers). This keeps start-up fast –
-# otherwise heavy dependencies (deepdiff, reportlab, pymobiledevice3,
+# otherwise heavy dependencies (reportlab, pymobiledevice3,
 # paramiko, tkintermapview) would be loaded at import time, even for panels
 # the user may never open.
 from .dashboard import DeviceDashboard
