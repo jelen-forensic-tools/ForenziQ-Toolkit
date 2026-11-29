@@ -551,8 +551,8 @@ class BypassManager:
                 time.sleep(3)
 
             log(t("byp.log_frp_erase_cmd"))
-            rc, out, err = self.adb._run(
-                ["fastboot", "-s", self.adb.connected_device, "erase", "frp"],
+            rc, out, err = self.adb.run_fastboot(
+                ["-s", self.adb.connected_device, "erase", "frp"],
                 timeout=30,
             )
             output = (out or "") + (err or "")
@@ -561,8 +561,8 @@ class BypassManager:
             if rc == 0 or "OKAY" in output:
                 log(t("byp.log_frp_erased"))
                 log(t("byp.log_booting_sys"))
-                self.adb._run(
-                    ["fastboot", "-s", self.adb.connected_device, "reboot"],
+                self.adb.run_fastboot(
+                    ["-s", self.adb.connected_device, "reboot"],
                     timeout=15,
                 )
                 done(True, t("byp.done_frp_fastboot"))

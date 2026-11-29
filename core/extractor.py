@@ -38,6 +38,43 @@ AGENT_MODULES = {
 }
 
 
+
+_ROW_START = re.compile(r"^Row: \d+ ", re.M)
+
+
+def parse_content_query(out: str, columns: list[str] | None = None) -> list[dict]:
+    """Parse the output of `adb shell content query` into dicts.
+
+    Each row starts with "Row: N " and lists "key=value" pairs separated by ", ".
+    Values are taken whole: they may contain commas and line breaks (an SMS body
+    over several lines continues on the next output lines). With `columns` (the
+    projection) a value ends only where ", <known column>=" follows, so text such as
+    "Doe, John" or "at 5, bring it" stays intact; without it any ", word=" ends it.
+    The literal NULL becomes "".
+    """
+    out = (out or "").replace("\r\n", "\n")
+    starts = [m.start() for m in _ROW_START.finditer(out)]
+    if columns:
+        sep = re.compile(r", (?=(?:" + "|".join(map(re.escape, columns)) + r")=)")
+        keys = set(columns)
+    else:
+        sep = re.compile(r", (?=\w+=)")
+        keys = None
+    rows = []
+    for i, s in enumerate(starts):
+        chunk = out[s:starts[i + 1] if i + 1 < len(starts) else len(out)]
+        body = chunk.split(" ", 2)[2] if chunk.count(" ") >= 2 else ""
+        body = body.rstrip("\n")
+        row = {}
+        for part in sep.split(body):
+            k, eq, v = part.partition("=")
+            if not eq or (keys is not None and k not in keys):
+                continue
+            row[k] = "" if v == "NULL" else v
+        if row:
+            rows.append(row)
+    return rows
+
 _PREVIEW_ROWS = 500
 
 
@@ -207,18 +244,7 @@ class Extractor:
             "content query --uri content://contacts/phones "
             "--projection display_name:number:type"
         )
-        contacts = []
-        for line in out.split("\n"):
-            line = line.strip()
-            if not line or "Row:" not in line:
-                continue
-            row = {}
-            for field in ["display_name", "number", "type"]:
-                m = __import__("re").search(rf"{field}=([^,\n]+)", line)
-                if m:
-                    row[field] = m.group(1).strip()
-            if row:
-                contacts.append(row)
+        contacts = parse_content_query(out, ["display_name", "number", "type"])
 
         path = os.path.join(self.output_dir, "contacts.json")
         with open(path, "w", encoding="utf-8") as f:
@@ -231,29 +257,19 @@ class Extractor:
     # ── SMS ──────────────────────────────────────────────────────────────────
 
     def _extract_sms(self, r: ExtractionResult):
-        import re
         out = self.adb.shell(
             "content query --uri content://sms "
             "--projection address:date:body:type",
             timeout=60
         )
         messages = []
-        for line in out.split("\n"):
-            line = line.strip()
-            if "Row:" not in line:
-                continue
-            row = {}
-            for field in ["address", "body", "type"]:
-                m = re.search(rf"{field}=([^,\n]+)", line)
-                if m:
-                    row[field] = m.group(1).strip()
-            m_date = re.search(r"date=(\d+)", line)
-            if m_date:
-                ts = int(m_date.group(1)) // 1000
+        for row in parse_content_query(out, ["address", "date", "body", "type"]):
+            raw_date = row.pop("date", "")
+            if raw_date.isdigit():
+                ts = int(raw_date) // 1000
                 row["date"] = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
             row["direction"] = t("val.sms_received") if row.get("type") == "1" else t("val.sms_sent")
-            if row:
-                messages.append(row)
+            messages.append(row)
 
         path = os.path.join(self.output_dir, "sms.json")
         with open(path, "w", encoding="utf-8") as f:
@@ -266,32 +282,24 @@ class Extractor:
     # ── Call Logs ────────────────────────────────────────────────────────────
 
     def _extract_call_logs(self, r: ExtractionResult):
-        import re
         out = self.adb.shell(
             "content query --uri content://call_log/calls "
             "--projection number:date:duration:type"
         )
         calls = []
         type_map = {"1": t("val.call_incoming"), "2": t("val.call_outgoing"), "3": t("val.call_missed")}
-        for line in out.split("\n"):
-            line = line.strip()
-            if "Row:" not in line:
-                continue
+        for q in parse_content_query(out, ["number", "date", "duration", "type"]):
             row = {}
-            m = re.search(r"number=([^,\n]+)", line)
-            if m:
-                row["number"] = m.group(1).strip()
-            m_date = re.search(r"date=(\d+)", line)
-            if m_date:
-                ts = int(m_date.group(1)) // 1000
+            if q.get("number"):
+                row["number"] = q["number"]
+            if q.get("date", "").isdigit():
+                ts = int(q["date"]) // 1000
                 row["date"] = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
-            m_dur = re.search(r"duration=(\d+)", line)
-            if m_dur:
-                secs = int(m_dur.group(1))
+            if q.get("duration", "").isdigit():
+                secs = int(q["duration"])
                 row["duration"] = f"{secs // 60}m {secs % 60}s"
-            m_type = re.search(r"type=(\d+)", line)
-            if m_type:
-                row["type"] = type_map.get(m_type.group(1), m_type.group(1))
+            if q.get("type"):
+                row["type"] = type_map.get(q["type"], q["type"])
             if row:
                 calls.append(row)
 
@@ -419,7 +427,7 @@ class Extractor:
         exts = "pdf doc docx xls xlsx ppt pptx txt csv"
         find_cmds = " ".join([f'-name "*.{e}"' for e in exts.split()])
         paths_raw = self.adb.shell(
-            f"find /sdcard /sdcard/Download \\( {find_cmds} \\) -type f 2>/dev/null",
+            f"find /sdcard \\( {find_cmds} \\) -type f 2>/dev/null",
             timeout=60
         )
         files = [p.strip() for p in paths_raw.split("\n") if p.strip()]
@@ -490,26 +498,18 @@ class Extractor:
     # ── Browser History ──────────────────────────────────────────────────────
 
     def _extract_browser(self, r: ExtractionResult):
-        import re
         out = self.adb.shell(
             "content query --uri content://browser/bookmarks "
             "--projection title:url:date"
         )
         history = []
-        for line in out.split("\n"):
-            if "Row:" not in line:
-                continue
-            row = {}
-            for field in ["title", "url"]:
-                m = re.search(rf"{field}=([^,\n]+)", line)
-                if m:
-                    row[field] = m.group(1).strip()
-            m_date = re.search(r"date=(\d+)", line)
-            if m_date:
+        for row in parse_content_query(out, ["title", "url", "date"]):
+            raw_date = row.pop("date", "")
+            if raw_date.isdigit():
                 try:
-                    ts = int(m_date.group(1)) // 1000
+                    ts = int(raw_date) // 1000
                     row["date"] = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
-                except Exception:
+                except (OverflowError, OSError, ValueError):
                     pass
             if row.get("url"):
                 history.append(row)
@@ -1112,6 +1112,7 @@ class Extractor:
         def _su_pull(remote: str, local: str) -> bool:
             tmp = f"/sdcard/_pa_tmp_{os.path.basename(remote)}"
             self.adb.shell(f"su -c 'cp \"{remote}\" \"{tmp}\" 2>/dev/null'")
+            self.adb.shell(f"su -c 'chmod 666 \"{tmp}\" 2>/dev/null'")
             ok = self.adb.pull(tmp, local)
             self.adb.shell(f"rm -f '{tmp}' 2>/dev/null")
             return ok and os.path.exists(local)
@@ -1127,7 +1128,7 @@ class Extractor:
                 with open(wal_path, "rb") as f:
                     data = f.read()
                 # Look for printable ASCII/UTF-8 strings of length >= 6
-                for m in re.finditer(rb"[\x20-\x7e\xc0-\xfd]{6,}", data):
+                for m in re.finditer(rb"[\x20-\x7e\x80-\xbf\xc2-\xf4]{6,}", data):
                     try:
                         text = m.group(0).decode("utf-8", errors="ignore").strip()
                         if len(text) >= 6:
@@ -1594,7 +1595,6 @@ class Extractor:
         Also pulls backup files from /sdcard (WhatsApp, Telegram, Signal, Viber…).
         Works on Android 4–14 without root.
         """
-        import re
 
         results = {
             "content_providers": {},
@@ -1632,16 +1632,7 @@ class Extractor:
             out = self.adb.shell(
                 f"content query --uri {uri_with_proj} 2>/dev/null", timeout=20
             )
-            rows = []
-            for line in (out or "").split("\n"):
-                if "Row:" not in line:
-                    continue
-                row = {}
-                for kv in re.finditer(r"(\w+)=([^,\n]+)", line):
-                    row[kv.group(1)] = kv.group(2).strip()
-                if row:
-                    rows.append(row)
-            return rows
+            return parse_content_query(out)
 
         for name, uri in {**providers, **wa_providers, **other_providers}.items():
             if self._stopped():

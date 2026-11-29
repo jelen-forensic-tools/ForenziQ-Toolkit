@@ -207,12 +207,12 @@
   "core.adb_manager": {
    "module": "core.adb_manager",
    "path": "core/adb_manager.py",
-   "lines": 339,
+   "lines": 353,
    "doc": "",
    "classes": [
     {
      "name": "ADBManager",
-     "methods": 17,
+     "methods": 19,
      "bases": []
     }
    ],
@@ -719,7 +719,7 @@
   "core.extractor": {
    "module": "core.extractor",
    "path": "core/extractor.py",
-   "lines": 1983,
+   "lines": 1974,
    "doc": "",
    "classes": [
     {
@@ -733,7 +733,9 @@
      "bases": []
     }
    ],
-   "functions": [],
+   "functions": [
+    "parse_content_query"
+   ],
    "group": "core",
    "desc": {
     "area": "android",
@@ -750,7 +752,7 @@
   "core.i18n": {
    "module": "core.i18n",
    "path": "core/i18n.py",
-   "lines": 2728,
+   "lines": 2734,
    "doc": "",
    "classes": [],
    "functions": [
@@ -2572,6 +2574,30 @@
     ]
    }
   },
+  "tests.test_extractor_parsing": {
+   "module": "tests.test_extractor_parsing",
+   "path": "tests/test_extractor_parsing.py",
+   "lines": 28,
+   "doc": "Parsing of `adb shell content query` output (core/extractor.py).",
+   "classes": [],
+   "functions": [
+    "test_values_with_commas_and_line_breaks",
+    "test_contact_name_with_comma",
+    "test_unknown_columns"
+   ],
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_extractor_parsing",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_extractor_parsing",
+     "Automated test or developer tool."
+    ]
+   }
+  },
   "tests.test_ios_backup": {
    "module": "tests.test_ios_backup",
    "path": "tests/test_ios_backup.py",
@@ -4379,6 +4405,14 @@
    "lazy": false,
    "lines": [
     10
+   ]
+  },
+  {
+   "src": "tests.test_extractor_parsing",
+   "dst": "core.extractor",
+   "lazy": false,
+   "lines": [
+    2
    ]
   },
   {

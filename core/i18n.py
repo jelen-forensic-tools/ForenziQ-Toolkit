@@ -1080,6 +1080,9 @@ TRANSLATIONS = {
         "val.unknown_error":  "neznámá chyba",
         "val.unknown_version": "neznámá verze",
         "val.yes":            "Ano",
+        "val.on":             "Zapnuto",
+        "val.off":            "Vypnuto",
+        "adbm.disconnected":  "Odpojeno od {addr}",
         "val.no":             "Ne",
         # AppOps permissions
         "perm.CAMERA":                 "Kamera",
@@ -2414,6 +2417,9 @@ TRANSLATIONS = {
         "val.unknown_error":  "unknown error",
         "val.unknown_version": "unknown version",
         "val.yes":            "Yes",
+        "val.on":             "On",
+        "val.off":            "Off",
+        "adbm.disconnected":  "Disconnected from {addr}",
         "val.no":             "No",
         # AppOps permissions
         "perm.CAMERA":                 "Camera",

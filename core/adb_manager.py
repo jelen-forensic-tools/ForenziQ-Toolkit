@@ -36,11 +36,25 @@ class ADBManager:
                 return c
         return "adb"  # assume adb is on PATH
 
-    def _run(self, args: list, timeout: int | None = 30) -> tuple[int, str, str]:
+    def fastboot_path(self) -> str:
+        """fastboot from the same platform-tools folder as adb, else from PATH."""
+        folder = os.path.dirname(self.adb_path)
+        for name in ("fastboot.exe", "fastboot"):
+            p = os.path.join(folder, name)
+            if folder and os.path.isfile(p):
+                return p
+        return "fastboot"
+
+    def run_fastboot(self, args: list, timeout: int | None = 30) -> tuple[int, str, str]:
+        """Run a fastboot command (device in bootloader mode)."""
+        return self._run(args, timeout, binary=self.fastboot_path())
+
+    def _run(self, args: list, timeout: int | None = 30,
+             binary: str | None = None) -> tuple[int, str, str]:
         """Run an ADB command and return (returncode, stdout, stderr).
         timeout=None means no time limit (suitable for large file transfers)."""
         try:
-            cmd = [self.adb_path] + args
+            cmd = [binary or self.adb_path] + args
             result = subprocess.run(
                 cmd,
                 capture_output=True,
@@ -224,11 +238,11 @@ class ADBManager:
 
         # Root check
         root_check = _sec("root")
-        info["rooted"] = "Ano" if ("uid=0" in root_check or "/su" in root_check or "/bin/su" in root_check) else "Ne"
+        info["rooted"] = t("val.yes") if ("uid=0" in root_check or "/su" in root_check or "/bin/su" in root_check) else t("val.no")
 
         # Developer mode
         dev_mode = _sec("dev")
-        info["dev_mode"] = "Zapnuto" if dev_mode.strip() == "1" else "Vypnuto"
+        info["dev_mode"] = t("val.on") if dev_mode.strip() == "1" else t("val.off")
 
         # RAM
         m = re.search(r"MemTotal:\s*(\d+)\s*kB", _sec("mem"))
@@ -334,5 +348,5 @@ class ADBManager:
         if rc == 0:
             if self.connected_device == f"{ip}:{port}":
                 self.connected_device = None
-            return True, f"Odpojeno od {ip}:{port}"
+            return True, t("adbm.disconnected").format(addr=f"{ip}:{port}")
         return False, err or out
