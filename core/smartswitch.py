@@ -46,10 +46,10 @@ import sqlite3
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Callable, Optional
 
-from .pathsafe import safe_relpath
+from .pathsafe import safe_relpath, sqlite_readonly_uri
 
 MARKER = "backupHistoryInfo.xml"
 # Root markers of backups made by the mobile app (SD card / USB storage)
@@ -103,18 +103,24 @@ def session_key_from_dummy(dummy_hex: str) -> bytes:
     return hashlib.sha256(text.encode("utf-8")).digest()[:16]
 
 
-def decrypt_blob(key: bytes, data: bytes) -> Optional[bytes]:
-    """AES-128-CBC with the IV in front; PKCS#7 removed when valid. None if too short."""
+def decrypt_blob_checked(key: bytes, data: bytes) -> tuple[Optional[bytes], bool]:
+    """AES-128-CBC with the IV in front -> (plaintext, padding_ok). PKCS#7 padding is
+    removed when valid; padding_ok tells whether it was. (None, False) if too short."""
     from cryptography.hazmat.primitives.ciphers import modes
     if len(data) < 32:
-        return None
+        return None, False
     iv, body = data[:16], data[16:]
     body = body[:len(body) // 16 * 16]
     out = _aes(key, modes.CBC(iv), body)
     n = out[-1] if out else 0
     if 1 <= n <= 16 and out[-n:] == bytes([n]) * n:
-        out = out[:-n]
-    return out
+        return out[:-n], True
+    return out, False
+
+
+def decrypt_blob(key: bytes, data: bytes) -> Optional[bytes]:
+    """AES-128-CBC with the IV in front; PKCS#7 removed when valid. None if too short."""
+    return decrypt_blob_checked(key, data)[0]
 
 
 # ── Content sniffing ─────────────────────────────────────────────────────────
@@ -399,7 +405,8 @@ def decrypt_backup(root: Path, out_dir: Path, log: Callable[[str], None] = lambd
                 st.add("apk")
                 continue
             if key is None and not kind:
-                # encrypted without a key: nothing readable to mirror
+                # encrypted without a key: nothing readable to mirror (the original
+                # backup stays the evidence; the file is listed as undecoded)
                 st.add("undecoded")
                 st["undecoded_files"].append(str(rel))
                 continue
@@ -446,12 +453,13 @@ def _emit(data: bytes, dest: Path, key: Optional[bytes], st: _Stats, depth: int)
     if kind:
         st.add("plain")
     elif key is None:
-        # mobile backup, key unknown: count it, do not write unreadable bytes
+        # mobile backup, key unknown: count it, do not write unreadable bytes (the
+        # mirror holds readable data only; the original backup stays the evidence)
         st.add("undecoded")
         st["undecoded_files"].append(str(dest))
         return
     else:
-        dec = decrypt_blob(key, data)
+        dec, pad_ok = decrypt_blob_checked(key, data)
         dkind = sniff(dec[:4096]) if dec else ""
         if not dkind and dec and dec.endswith(b"\0"):
             # zero-padded instead of PKCS#7: trailing NULs are padding only for text payloads
@@ -462,6 +470,15 @@ def _emit(data: bytes, dest: Path, key: Optional[bytes], st: _Stats, depth: int)
         if dkind:
             st.add("decrypted")
             data, kind = dec, dkind
+        elif dec and pad_ok and len(data) >= 48:
+            # decrypted with valid padding but in a format we do not recognise (gzip,
+            # protobuf, ...): keep the plaintext, and the original next to it in case
+            # the padding matched by chance
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(dec)
+            dest.with_name(dest.name + ".encrypted").write_bytes(data)
+            st.add("decrypted")
+            return
         else:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
@@ -481,16 +498,25 @@ def _unzip(data: bytes, folder: Path, key: Optional[bytes], st: _Stats, depth: i
     except zipfile.BadZipFile:
         return
     st.add("unzipped")
+    taken: set = set()
     with z:
         for info in z.infolist():
             if info.is_dir() or info.file_size > _MAX_DECRYPT:
                 continue
-            # members are often stored with a leading '/' – keep only plain name parts so
-            # nothing can be written outside *folder* (root, drive letters, '..')
-            parts = [p for p in PurePosixPath(info.filename.replace("\\", "/")).parts
-                     if p not in ("", ".", "..") and "/" not in p and ":" not in p]
-            if not parts:
+            # members are often stored with a leading '/' – safe_relpath keeps the name
+            # inside *folder* (no root, drive letters or '..') and valid on Windows
+            name = re.sub(r"^[A-Za-z]:[\\/]", "", info.filename)    # drop a drive letter
+            rel = safe_relpath(name)
+            if not rel:
                 continue
+            if os.path.normcase(rel) in taken:        # Contact.vcf and contact.vcf
+                stem, ext = os.path.splitext(rel)
+                n = 1
+                while os.path.normcase(f"{stem}_{n}{ext}") in taken:
+                    n += 1
+                rel = f"{stem}_{n}{ext}"
+            taken.add(os.path.normcase(rel))
+            parts = rel.split("/")
             try:
                 member = z.read(info)
             except Exception:
@@ -551,7 +577,7 @@ def calls_from_exml(path: Path) -> list[dict]:
 
 def is_bugle_backup(db: Path) -> bool:
     try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn = sqlite3.connect(sqlite_readonly_uri(db), uri=True)
         try:
             names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         finally:
@@ -574,7 +600,7 @@ def sms_from_bugle(db: Path) -> list[dict]:
     conversations list all other parties. Text = text parts joined; other parts are
     listed as attachments (content type)."""
     try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn = sqlite3.connect(sqlite_readonly_uri(db), uri=True)
     except sqlite3.Error:
         return []
     conn.row_factory = sqlite3.Row
@@ -755,7 +781,7 @@ def mobile_media(root: Path) -> list[dict]:
         cdir = root / cat
         if not kind or not cdir.is_dir():
             continue
-        files: dict = {}          # relative path without the trailing '_' (lower) → Path
+        files: list = []          # (comparison key of the path without the trailing '_', Path)
         manifests: list[Path] = []
         for dirpath, _dirs, names in os.walk(cdir):
             for n in names:
@@ -765,7 +791,7 @@ def mobile_media(root: Path) -> list[dict]:
                     continue
                 real = n[:-1] if n.endswith("_") else n
                 rel = p.relative_to(cdir).with_name(real).as_posix()
-                files[_path_key(rel)] = p
+                files.append((_path_key(rel), p))       # keep every file, even equal keys
         meta: dict = {}
         for m in manifests:
             try:
@@ -783,7 +809,7 @@ def mobile_media(root: Path) -> list[dict]:
                     continue
                 orig = folder.rstrip("/") + "/" + tail
                 meta[_path_key(_strip_storage(orig))] = (orig, e)
-        for rel_l, p in sorted(files.items()):
+        for rel_l, p in sorted(files, key=lambda kp: (kp[0], str(kp[1]))):
             rel = p.relative_to(cdir)
             name = p.name[:-1] if p.name.endswith("_") else p.name
             item = {"file": p, "name": name, "kind": kind,
@@ -1152,7 +1178,7 @@ def app_actions(path: Path) -> list[dict]:
 def sbrowser_bookmarks(db: Path) -> list[dict]:
     """Samsung Internet SBrowser.db – BOOKMARKS (not deleted, not folders)."""
     try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn = sqlite3.connect(sqlite_readonly_uri(db), uri=True)
     except sqlite3.Error:
         return []
     out = []

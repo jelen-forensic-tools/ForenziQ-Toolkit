@@ -32,7 +32,7 @@ from core.i18n import t
 from core import backup_parsers as bp
 from core.android_ab import (AbPasswordRequired, AbWrongPassword, ab_is_encrypted,
                              extract_android_backup, find_ab_offset)
-from core.pathsafe import safe_extract_tar
+from core.pathsafe import safe_component, safe_extract_tar, safe_extract_zip, unique_path
 
 
 # ── Formats and modules ───────────────────────────────────────────────────────
@@ -428,7 +428,7 @@ class BackupImporter:
             if zipfile.is_zipfile(str(p)):
                 log(t("bkp.log_extract_zip"))
                 with zipfile.ZipFile(str(p)) as z:
-                    z.extractall(self._tmp)
+                    safe_extract_zip(z, str(self._tmp))
                 self._extracted_root = Path(self._tmp)
                 if self.detected_format == "miui":
                     self._unwrap_miui_baks(log)
@@ -520,7 +520,7 @@ class BackupImporter:
         if pk >= 0:
             try:
                 with zipfile.ZipFile(io.BytesIO(raw[pk:])) as z:
-                    z.extractall(str(dest))
+                    safe_extract_zip(z, str(dest))
                 return True
             except Exception:
                 pass
@@ -575,7 +575,7 @@ class BackupImporter:
         else:
             for dirpath, dirs, names in os.walk(src):
                 dirs[:] = sorted(d for d in dirs
-                                 if d != "TEMP" and os.path.normcase(os.path.abspath(
+                                 if os.path.normcase(os.path.abspath(
                                      os.path.join(dirpath, d))) != out_dir)
                 for n in names:
                     full = Path(dirpath) / n
@@ -717,9 +717,7 @@ class BackupImporter:
         for f in (x for r in roots for x in r.rglob("*")):
             if f.suffix.lower() in exts and f.is_file():
                 try:
-                    dest = media_dir / f.name
-                    if dest.exists():
-                        dest = media_dir / f"{f.stem}_{count}{f.suffix}"
+                    dest = Path(unique_path(str(media_dir / safe_component(f.name))))
                     shutil.copy2(str(f), str(dest))
                     count += 1
                     if count % 50 == 0:
@@ -873,7 +871,7 @@ class BackupImporter:
             db = self._find_db("contacts2.db", "contacts.db")
             if db:
                 log(f"  🗄 {db.name}")
-                contacts.extend(bp.contacts_from_db(db))
+                contacts.extend(bp.contacts_from_db(self._work_copy(db)))
 
         if not contacts:
             return ImportResult("bkp_contacts", False, error=t("bkp.err_no_contacts"))
@@ -882,7 +880,8 @@ class BackupImporter:
         seen: set = set()
         dedup: list[dict] = []
         for c in contacts:
-            key = (c.get("name", ""), tuple(sorted(c.get("phone", []))))
+            key = (c.get("name", ""), tuple(sorted(c.get("phone", []))),
+                   tuple(sorted(c.get("email", []))))     # same name, other e-mail = other person
             if key not in seen:
                 seen.add(key)
                 dedup.append(c)
@@ -929,7 +928,7 @@ class BackupImporter:
             db = self._find_db("mmssms.db", "sms.db", "telephony.db")
             if db:
                 log(f"  🗄 {db.name}")
-                sms.extend(bp.sms_from_db(db))
+                sms.extend(bp.sms_from_db(self._work_copy(db)))
 
         if not sms:
             return ImportResult("bkp_sms", False, error=t("bkp.err_no_sms"))
@@ -964,7 +963,7 @@ class BackupImporter:
                                 "telephony.db", "contacts2.db")
             if db:
                 log(f"  🗄 {db.name}")
-                calls.extend(bp.calls_from_db(db))
+                calls.extend(bp.calls_from_db(self._work_copy(db)))
 
         if not calls:
             return ImportResult("bkp_calls", False, error=t("bkp.err_no_calls"))
@@ -974,6 +973,7 @@ class BackupImporter:
 
     def _run_wifi(self, fmt: str, log: Callable) -> ImportResult:
         nets: list[dict] = []
+        done: set = set()
 
         if fmt == "samsung":
             from core import smartswitch as ss
@@ -982,11 +982,14 @@ class BackupImporter:
                     continue
                 got = ss.wifi_from_text(f)
                 if got:
+                    done.add(f)
                     log(f"  📄 {f.name}")
                     nets.extend(n for n in got if n not in nets)
 
         for f in self._find_files("WifiConfigStore.xml", "wifi_config.xml",
                                    "network_history.txt"):
+            if f in done:
+                continue
             log(f"  📄 {f.name}")
             if f.suffix == ".xml":
                 nets.extend(bp.wifi_from_xml(f))
@@ -995,7 +998,7 @@ class BackupImporter:
             db = self._find_db("wifi.db", "wifi_settings.db", "wpa_supplicant.db")
             if db:
                 log(f"  🗄 {db.name}")
-                nets.extend(bp.wifi_from_db(db))
+                nets.extend(bp.wifi_from_db(self._work_copy(db)))
 
         if not nets:
             return ImportResult("bkp_wifi", False, error=t("bkp.err_no_wifi"))
@@ -1014,7 +1017,7 @@ class BackupImporter:
             db = self._find_db("calendar.db", "cal.db")
             if db:
                 log(f"  🗄 {db.name}")
-                events.extend(bp.calendar_from_db(db))
+                events.extend(bp.calendar_from_db(self._work_copy(db)))
 
         if not events:
             return ImportResult("bkp_calendar", False, error=t("bkp.err_no_calendar"))
@@ -1032,7 +1035,7 @@ class BackupImporter:
             if db.stat().st_size < 100:
                 continue
             log(f"  🗄 {db.name}")
-            entries.extend(bp.browser_from_db(db))
+            entries.extend(bp.browser_from_db(self._work_copy(db)))
 
         # Samsung Internet bookmarks (SBrowser.db, upper-case BOOKMARKS table) and pages
         # from the Samsung device logs (Runestone web_log / web_info)
@@ -1116,7 +1119,7 @@ class BackupImporter:
                 if db.stat().st_size < 100:
                     continue
                 log(f"  🗄 {db.name}")
-                notes.extend(bp.notes_from_db(db))
+                notes.extend(bp.notes_from_db(self._work_copy(db)))
 
         if not notes:
             return ImportResult("bkp_notes", False, error=t("bkp.err_no_notes"))
@@ -1184,7 +1187,8 @@ class BackupImporter:
                 src = mirror / cat
                 if not src.is_dir():
                     continue
-                dest = (base / "data" / "data" / c["package"] / "smartswitch" / cat if c["package"]
+                pkg = safe_component(c["package"]) if c["package"] else ""
+                dest = (base / "data" / "data" / pkg / "smartswitch" / cat if pkg
                         else base / "data" / "smartswitch" / cat)
                 shutil.copytree(src, dest, dirs_exist_ok=True)
                 n += 1
@@ -1202,22 +1206,30 @@ class BackupImporter:
             self._write_json("backup_inventory.json", inv if len(inv) > 1 else inv[0])
             log(t("bkp.log_inventory").format(n=sum(len(i["categories"]) for i in inv)))
 
-    def _sqlite_copy(self, db: Path) -> Optional[sqlite3.Connection]:
-        """Open a copy of *db* together with its -wal (latest changes) in
-        <output>/TEMP/db/ – the mirror stays untouched; removed by cleanup."""
+    def _work_copy(self, db: Path) -> Path:
+        """Copy *db* together with its -wal / -shm / -journal (latest changes) to
+        <output>/TEMP/db/<n>/ and return the copy. Parsers never open the evidence
+        itself: SQLite would checkpoint the WAL into it or roll back a journal on
+        close. Removed by cleanup. Falls back to *db* only if copying fails."""
         base = self.output_dir / "TEMP" / "db"
         base.mkdir(parents=True, exist_ok=True)
         d = base / str(len(list(base.iterdir())))
         d.mkdir()
         try:
             shutil.copy2(db, d / db.name)
-            wal = db.with_name(db.name + "-wal")
-            if wal.is_file():
-                with open(wal, "rb") as f:
-                    if f.read(4) in (b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83"):
-                        shutil.copy2(wal, d / wal.name)
-            return sqlite3.connect(str(d / db.name))
-        except (OSError, sqlite3.Error):
+            for suffix in ("-wal", "-shm", "-journal"):
+                side = db.with_name(db.name + suffix)
+                if side.is_file():
+                    shutil.copy2(side, d / side.name)
+            return d / db.name
+        except OSError:
+            return db
+
+    def _sqlite_copy(self, db: Path) -> Optional[sqlite3.Connection]:
+        """Connection to a working copy of *db* (see _work_copy)."""
+        try:
+            return sqlite3.connect(str(self._work_copy(db)))
+        except sqlite3.Error:
             return None
 
     def _run_activity(self, fmt: str, log: Callable) -> ImportResult:
@@ -1252,6 +1264,9 @@ class BackupImporter:
                 alarms.extend(ss.alarms_from_exml(f))
         write("alarms.json", alarms, t("bkp.act_alarms"))
 
+        # several backups (or copies of a database) are collected first and each JSON is
+        # written once - writing per database would keep only the last one
+        clips: list = []
         for db in (f for f in files if f.name == "BackupClipItem.db"):
             conn = self._sqlite_copy(db)
             if not conn:
@@ -1268,24 +1283,31 @@ class BackupImporter:
                 ext = (".jpg" if head[:3] == b"\xff\xd8\xff" else ".png" if head[:4] == b"\x89PNG"
                        else ".gif" if head[:4] == b"GIF8" else ".webp" if head[8:12] == b"WEBP" else ".bin")
                 out_dir.mkdir(exist_ok=True)
-                dest = out_dir / f"{f.parent.name}{ext}"
+                dest = Path(unique_path(str(out_dir / f"{safe_component(f.parent.name)}{ext}")))
                 shutil.copy2(f, dest)
                 it["exported_as"] = dest.relative_to(self.output_dir).as_posix()
-            write("clipboard.json", items, t("bkp.act_clipboard"))
+            clips.extend(items)
+        write("clipboard.json", clips, t("bkp.act_clipboard"))
 
+        logins: list = []
         for db in (f for f in files if f.name == "samsungpass.db"):
             conn = self._sqlite_copy(db)
             if conn:
-                write("samsung_pass_logins.json", ss.samsung_pass_logins(conn), "Samsung Pass")
+                logins.extend(ss.samsung_pass_logins(conn))
                 conn.close()
+        write("samsung_pass_logins.json", logins, "Samsung Pass")
 
+        recent: list = []
+        indexed: list = []
         for db in (f for f in files if f.name == "BACKUP_FileInfo.db"):
             conn = self._sqlite_copy(db)
             if conn:
                 mf = ss.myfiles_tables(conn)
                 conn.close()
-                write("myfiles_recent.json", mf["recent"], t("bkp.act_recent_files"))
-                write("myfiles_files.json", mf["files"], t("bkp.act_file_index"))
+                recent.extend(mf["recent"])
+                indexed.extend(mf["files"])
+        write("myfiles_recent.json", recent, t("bkp.act_recent_files"))
+        write("myfiles_files.json", indexed, t("bkp.act_file_index"))
 
         actions = []
         for f in files:

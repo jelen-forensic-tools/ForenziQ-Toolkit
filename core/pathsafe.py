@@ -114,3 +114,43 @@ def safe_extract_tar(tar: tarfile.TarFile, dest: str,
         except Exception:
             continue
     return done
+
+
+def sqlite_readonly_uri(path) -> str:
+    """URI that opens a SQLite file read-only. The path is percent-encoded, so folder
+    names with '#', '?' or '%' (e.g. "Case #12") are not cut off as URI parts."""
+    from pathlib import Path
+    return Path(path).resolve().as_uri() + "?mode=ro"
+
+
+def safe_extract_zip(z, dest: str) -> list[str]:
+    """Extract a zipfile.ZipFile from an untrusted backup like safe_extract_tar: names
+    made safe and valid on Windows, no traversal, equal names numbered instead of
+    overwritten. Returns the local relative paths written."""
+    done: list[str] = []
+    taken: set = set()
+    for info in z.infolist():
+        if info.is_dir():
+            continue
+        rel = safe_relpath(info.filename)
+        if not rel:
+            continue
+        if os.path.normcase(rel) in taken:
+            n = 1
+            while os.path.normcase(_numbered(rel, n)) in taken:
+                n += 1
+            rel = _numbered(rel, n)
+        taken.add(os.path.normcase(rel))
+        target = os.path.join(dest, *rel.split("/"))
+        try:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with z.open(info) as src, open(target, "wb") as out:
+                while True:
+                    block = src.read(1 << 20)
+                    if not block:
+                        break
+                    out.write(block)
+            done.append(rel)
+        except Exception:
+            continue
+    return done

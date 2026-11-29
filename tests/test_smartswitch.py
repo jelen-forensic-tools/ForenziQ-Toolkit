@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+from pathlib import Path
 import threading
 
 import pytest
@@ -71,7 +72,11 @@ def test_full_import(tmp_path):
 
     info = next(iter(_load(out, "import_summary.json")["smartswitch"].values()))
     assert info["ModelName"] == "SM-A137F"
-    assert info["stats"]["undecoded"] == 1          # the random Samsung Notes blob
+    # the Samsung Notes blob is encrypted with the backup key but in an unknown format:
+    # kept decrypted (valid padding), with the original next to it
+    assert info["stats"].get("undecoded", 0) == 0
+    notes = list(Path(out).rglob("sdoc.snmm"))
+    assert notes and notes[0].with_name("sdoc.snmm.encrypted").is_file()
     assert os.path.isdir(info["decrypted_to"])
 
 

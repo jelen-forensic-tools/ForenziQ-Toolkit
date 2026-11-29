@@ -89,7 +89,7 @@ def _parse_vcf(text: str) -> list[dict]:
         if line.upper() == "BEGIN:VCARD":
             cur = {"name": "", "phone": [], "email": []}
         elif line.upper() == "END:VCARD":
-            if cur and (cur["name"] or cur["phone"]):
+            if cur and (cur["name"] or cur["phone"] or cur["email"]):   # e-mail-only cards too
                 contacts.append(cur)
             cur = None
         elif cur is None:

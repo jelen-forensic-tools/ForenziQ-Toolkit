@@ -482,7 +482,7 @@
   "core.backup_importer": {
    "module": "core.backup_importer",
    "path": "core/backup_importer.py",
-   "lines": 1503,
+   "lines": 1525,
    "doc": "core/backup_importer.py – Import and extraction of data from mobile backups.",
    "classes": [
     {
@@ -492,7 +492,7 @@
     },
     {
      "name": "BackupImporter",
-     "methods": 41,
+     "methods": 42,
      "bases": []
     }
    ],
@@ -952,7 +952,7 @@
   "core.leapp": {
    "module": "core.leapp",
    "path": "core/leapp.py",
-   "lines": 528,
+   "lines": 529,
    "doc": "core/leapp.py — run ALEAPP / iLEAPP (Alexis Brignoni, MIT licence) as external tools and",
    "classes": [
     {
@@ -996,7 +996,7 @@
   "core.pathsafe": {
    "module": "core.pathsafe",
    "path": "core/pathsafe.py",
-   "lines": 117,
+   "lines": 157,
    "doc": "Helpers for turning names taken from evidence into safe local paths.",
    "classes": [],
    "functions": [
@@ -1004,7 +1004,9 @@
     "safe_relpath",
     "safe_join",
     "unique_path",
-    "safe_extract_tar"
+    "safe_extract_tar",
+    "sqlite_readonly_uri",
+    "safe_extract_zip"
    ],
    "group": "core",
    "desc": {
@@ -1399,7 +1401,7 @@
   "core.smartswitch": {
    "module": "core.smartswitch",
    "path": "core/smartswitch.py",
-   "lines": 1178,
+   "lines": 1204,
    "doc": "core/smartswitch.py — Samsung Smart Switch (PC / external storage) backups.",
    "classes": [
     {
@@ -1419,6 +1421,7 @@
    ],
    "functions": [
     "session_key_from_dummy",
+    "decrypt_blob_checked",
     "decrypt_blob",
     "sniff",
     "find_roots",
@@ -2511,6 +2514,31 @@
     ]
    }
   },
+  "tests.test_backup_fixes": {
+   "module": "tests.test_backup_fixes",
+   "path": "tests/test_backup_fixes.py",
+   "lines": 79,
+   "doc": "Regression tests for backup import fixes (evidence untouched, names, contacts).",
+   "classes": [],
+   "functions": [
+    "test_parsers_never_touch_the_evidence",
+    "test_readonly_uri_with_hash_in_path",
+    "test_vcf_keeps_email_only_cards",
+    "test_safe_extract_zip"
+   ],
+   "group": "tests",
+   "desc": {
+    "area": "dev",
+    "cs": [
+     "test_backup_fixes",
+     "Automatický test nebo vývojářský nástroj."
+    ],
+    "en": [
+     "test_backup_fixes",
+     "Automated test or developer tool."
+    ]
+   }
+  },
   "tests.test_evidence_and_exports": {
    "module": "tests.test_evidence_and_exports",
    "path": "tests/test_evidence_and_exports.py",
@@ -2666,7 +2694,7 @@
   "tests.test_smartswitch": {
    "module": "tests.test_smartswitch",
    "path": "tests/test_smartswitch.py",
-   "lines": 470,
+   "lines": 475,
    "doc": "Samsung Smart Switch decryption and import (synthetic backups, see ss_builder.py).",
    "classes": [],
    "functions": [
@@ -2976,7 +3004,7 @@
    "dst": "core.export_formats",
    "lazy": true,
    "lines": [
-    1486
+    1508
    ]
   },
   {
@@ -2984,8 +3012,8 @@
    "dst": "core.extractor",
    "lazy": true,
    "lines": [
-    737,
-    737
+    735,
+    735
    ]
   },
   {
@@ -3001,6 +3029,9 @@
    "dst": "core.pathsafe",
    "lazy": false,
    "lines": [
+    35,
+    35,
+    35,
     35
    ]
   },
@@ -3015,15 +3046,15 @@
     313,
     351,
     711,
-    786,
-    910,
-    944,
+    784,
+    909,
+    943,
     979,
-    1040,
-    1091,
-    1131,
-    1171,
-    1229
+    1043,
+    1094,
+    1134,
+    1174,
+    1241
    ]
   },
   {
@@ -3031,8 +3062,8 @@
    "dst": "core.smartswitch_inventory",
    "lazy": true,
    "lines": [
-    1172,
-    1198
+    1175,
+    1202
    ]
   },
   {
@@ -3040,7 +3071,7 @@
    "dst": "core.version",
    "lazy": true,
    "lines": [
-    1444
+    1466
    ]
   },
   {
@@ -3210,6 +3241,14 @@
    "lazy": false,
    "lines": [
     29
+   ]
+  },
+  {
+   "src": "core.leapp",
+   "dst": "core.pathsafe",
+   "lazy": false,
+   "lines": [
+    42
    ]
   },
   {
@@ -3442,6 +3481,7 @@
    "dst": "core.pathsafe",
    "lazy": false,
    "lines": [
+    52,
     52
    ]
   },
@@ -4285,6 +4325,32 @@
    ]
   },
   {
+   "src": "tests.test_backup_fixes",
+   "dst": "core.backup_importer",
+   "lazy": true,
+   "lines": [
+    18
+   ]
+  },
+  {
+   "src": "tests.test_backup_fixes",
+   "dst": "core.backup_parsers",
+   "lazy": false,
+   "lines": [
+    8,
+    40
+   ]
+  },
+  {
+   "src": "tests.test_backup_fixes",
+   "dst": "core.pathsafe",
+   "lazy": false,
+   "lines": [
+    9,
+    9
+   ]
+  },
+  {
    "src": "tests.test_evidence_and_exports",
    "dst": "core.contacts_xlsx",
    "lazy": true,
@@ -4411,11 +4477,11 @@
    "dst": "core.backup_importer",
    "lazy": false,
    "lines": [
-    13,
-    13,
-    396,
-    411,
-    460
+    14,
+    14,
+    401,
+    416,
+    465
    ]
   },
   {
@@ -4423,7 +4489,7 @@
    "dst": "core.backup_parsers",
    "lazy": false,
    "lines": [
-    14
+    15
    ]
   },
   {
@@ -4431,8 +4497,8 @@
    "dst": "core.backup_results",
    "lazy": true,
    "lines": [
-    296,
-    333
+    301,
+    338
    ]
   },
   {
@@ -4440,7 +4506,7 @@
    "dst": "core.i18n",
    "lazy": true,
    "lines": [
-    423
+    428
    ]
   },
   {
@@ -4448,11 +4514,11 @@
    "dst": "core.report",
    "lazy": true,
    "lines": [
-    319,
-    322,
-    358,
-    358,
-    358
+    324,
+    327,
+    363,
+    363,
+    363
    ]
   },
   {
@@ -4460,7 +4526,7 @@
    "dst": "core.smartswitch",
    "lazy": false,
    "lines": [
-    12
+    13
    ]
   },
   {
@@ -4468,7 +4534,7 @@
    "dst": "gui.timeline",
    "lazy": true,
    "lines": [
-    297
+    302
    ]
   },
   {

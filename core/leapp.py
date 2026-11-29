@@ -39,6 +39,7 @@ import subprocess
 import sys
 import threading
 from typing import Callable, Optional
+from .pathsafe import sqlite_readonly_uri
 
 TOOLS = {
     "aleapp": {"name": "ALEAPP", "types": ["fs", "tar", "zip", "gz"], "json": "aleapp.json"},
@@ -376,7 +377,7 @@ def read_lava(report_dir: str) -> tuple[dict, dict]:
     except (OSError, ValueError):
         return {}, {}
     arts = meta.get("artifacts") or {}
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    conn = sqlite3.connect(sqlite_readonly_uri(db), uri=True)
     try:
         # A media cell holds a reference id (_lava_media_references.id) → media item →
         # source_path = the original file (relative to the input). Item ids are accepted too.
