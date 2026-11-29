@@ -382,7 +382,7 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
         for lbl, val in rows:
             body_rows.append([
                 Paragraph(lbl, _st("cbl", font=FB, size=8.5, color=C_NAVY, after=0, leading=12)),
-                Paragraph(str(val) if val not in ("", None) else no_case,
+                Paragraph(_clean(str(val)) if val not in ("", None) else no_case,
                           _st("cbv", size=8.5, color=C_TEXT, after=0, leading=12)),
             ])
         body_tbl = Table(body_rows, colWidths=[4.5 * cm, CONTENT_W - 4.5 * cm])
@@ -492,7 +492,7 @@ def generate_pdf_report(results: list, device_info: dict, output_dir: str,
             Paragraph(_clean(r.label), s_cell),
             Paragraph("OK" if r.success else t("rpt.status_err"), s_ok if r.success else s_err),
             Paragraph(f"{r.count:,}" if r.success else "", s_cell),
-            Paragraph("" if r.success else r.error[:80], s_cell),
+            Paragraph("" if r.success else _clean(r.error[:80]), s_cell),
         ])
     sum_tbl = Table(sum_rows, colWidths=[6.5 * cm, 2 * cm, 2.5 * cm, CONTENT_W - 11 * cm],
                     hAlign="LEFT", repeatRows=1)
@@ -899,7 +899,7 @@ def generate_excel_report(results: list, device_info: dict, output_dir: str,
                 data = [{"value": v} for v in data]
             # readable report columns first, then every other field
             main = [(f, lbl) for f, lbl, _w in rc.columns(r, data)]
-            shown = {x for f, _l in main for x in f.split("|")}
+            shown = {f.split("|")[0] for f, _l in main}     # alternates stay as extra columns
             keys: list[str] = []
             for rec in data[:2000]:
                 if isinstance(rec, dict):
@@ -931,7 +931,7 @@ def generate_excel_report(results: list, device_info: dict, output_dir: str,
                     continue
                 for ci_, (f, _l) in enumerate(cols):
                     if ci_ < len(main):
-                        v = rc.cell(rec, f)
+                        v = rc.cell(rec, f, limit=32000, collapse=False)
                     else:
                         raw = rec.get(f)
                         v = raw if (isinstance(raw, (int, float)) and not isinstance(raw, bool)
@@ -1200,7 +1200,7 @@ def generate_report(results: list, device_info: dict, output_dir: str,
             cols = rc.columns(r, r.data)
             js_tables[i] = {
                 "columns": [lbl for _f, lbl, _w in cols],
-                "rows": [[rc.cell(rec, f) for f, _l, _w in cols] for rec in r.data],
+                "rows": [[rc.cell(rec, f, limit=None) for f, _l, _w in cols] for rec in r.data],
             }
             body = f'<div class="dtable" data-mod="{i}"></div>'
         elif isinstance(r.data, list):
@@ -1395,10 +1395,11 @@ window.addEventListener('afterprint',()=>{for(const i in st){st[i].all=false;ren
 class _TaggedGroup:
     """Result-like group of tagged records from one source (file + section)."""
 
-    def __init__(self, module: str, label: str, data: list):
+    def __init__(self, module: str, label: str, data: list, columns: list | None = None):
         self.module = module
         self.label = label
         self.data = data
+        self.columns = columns           # explicit report columns (see report_columns.columns)
         self.count = len(data)
         self.success = True
         self.error = ""
@@ -1441,12 +1442,25 @@ def generate_tagged_reports(output_dir: str, tag: str | None = None,
         row[t("tag.col_source")] = f'{it["file"]} · SHA-256 {(it["source_sha256"] or "-")[:16]}…'
         groups.setdefault((it["file"], it["section"]), []).append(row)
 
+    from . import report_columns as rc
     results = []
+    fixed_head = [(t("tag.col_tags"), 2.2), (t("tag.col_note"), 2.6)]
+    fixed_tail = [(t("tag.col_examiner"), 2.6), (t("tag.col_source"), 3.2)]
     for (fname, section), rows in groups.items():
         # every row gets all columns of its group (records of one source can differ)
         cols = list(dict.fromkeys(k for r in rows for k in r))
         data = [{c: r.get(c, "") for c in cols} for r in rows]
-        results.append(_TaggedGroup(os.path.splitext(fname)[0], _label(fname, section), data))
+        # the record's readable columns as in the normal report for this source file;
+        # tags, note, examiner and source hash are always shown
+        fixed = {k for k, _w in fixed_head + fixed_tail}
+        src = _TaggedGroup(os.path.splitext(fname)[0], "", [{k: v for k, v in r.items() if k not in fixed}
+                                                            for r in data])
+        src.file_path = fname
+        rec_cols = [c for c in rc.columns(src, src.data) if c[0] not in fixed]
+        report_cols = ([(k, k, w) for k, w in fixed_head] + rec_cols
+                       + [(k, k, w) for k, w in fixed_tail])
+        results.append(_TaggedGroup(os.path.splitext(fname)[0], _label(fname, section), data,
+                                    report_cols))
 
     subtitle = t("tag.report_subtitle") + (f" – {tag}" if tag else "")
     pdf = generate_pdf_report(results, device_info, output_dir, case_meta=case_meta,

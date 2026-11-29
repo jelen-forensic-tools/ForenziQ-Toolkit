@@ -612,12 +612,12 @@
   "core.case_tags": {
    "module": "core.case_tags",
    "path": "core/case_tags.py",
-   "lines": 415,
+   "lines": 406,
    "doc": "core/case_tags.py — tagging of records, audit trail and keyword lists.",
    "classes": [
     {
      "name": "CaseTags",
-     "methods": 16,
+     "methods": 15,
      "bases": []
     }
    ],
@@ -1026,7 +1026,7 @@
   "core.report": {
    "module": "core.report",
    "path": "core/report.py",
-   "lines": 1459,
+   "lines": 1473,
    "doc": "",
    "classes": [
     {
@@ -1057,7 +1057,7 @@
   "core.report_columns": {
    "module": "core.report_columns",
    "path": "core/report_columns.py",
-   "lines": 292,
+   "lines": 300,
    "doc": "core/report_columns.py — what the reports show of each result table.",
    "classes": [],
    "functions": [
@@ -1337,7 +1337,7 @@
   "core.search_index": {
    "module": "core.search_index",
    "path": "core/search_index.py",
-   "lines": 978,
+   "lines": 985,
    "doc": "core/search_index.py – full-text index over extraction outputs.",
    "classes": [
     {
@@ -2769,7 +2769,7 @@
   "tests.test_tags_and_index": {
    "module": "tests.test_tags_and_index",
    "path": "tests/test_tags_and_index.py",
-   "lines": 153,
+   "lines": 198,
    "doc": "Search index + tags: rows built by Results / Timeline must match the index.",
    "classes": [],
    "functions": [
@@ -2780,7 +2780,11 @@
     "test_record_time_from_header_style_keys",
     "test_keyword_lists_use_isolated_home",
     "test_tag_popup_menu_toggles",
-    "test_results_panel_tagging"
+    "test_results_panel_tagging",
+    "test_tagging_before_index_does_not_create_an_empty_one",
+    "test_tagged_report_keeps_body_examiner_and_source",
+    "test_dotted_dates_and_digit_queries",
+    "test_float_precision_and_long_values"
    ],
    "group": "tests",
    "desc": {
@@ -3285,9 +3289,9 @@
    "dst": "core.case_tags",
    "lazy": true,
    "lines": [
-    1417,
-    1417,
-    1417
+    1418,
+    1418,
+    1418
    ]
   },
   {
@@ -3316,7 +3320,8 @@
    "lines": [
     144,
     729,
-    1086
+    1086,
+    1445
    ]
   },
   {
@@ -4580,6 +4585,30 @@
    "lazy": false,
    "lines": [
     5
+   ]
+  },
+  {
+   "src": "tests.test_tags_and_index",
+   "dst": "core.i18n",
+   "lazy": true,
+   "lines": [
+    165
+   ]
+  },
+  {
+   "src": "tests.test_tags_and_index",
+   "dst": "core.report",
+   "lazy": true,
+   "lines": [
+    164
+   ]
+  },
+  {
+   "src": "tests.test_tags_and_index",
+   "dst": "core.report_columns",
+   "lazy": true,
+   "lines": [
+    193
    ]
   },
   {

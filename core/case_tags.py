@@ -157,17 +157,6 @@ class CaseTags:
 
     # ── assignments ─────────────────────────────────────────────────────────
 
-    def _source_hashes(self) -> dict[str, str]:
-        """SHA-256 of the source JSON files as recorded by the search index."""
-        try:
-            conn = sqlite3.connect(si.index_path(self.output_dir))
-            try:
-                return {r[0]: r[1] for r in conn.execute("SELECT name, sha256 FROM files")}
-            finally:
-                conn.close()
-        except sqlite3.Error:
-            return {}
-
     def next_color(self) -> str:
         n = self.conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0]
         return TAG_COLORS[n % len(TAG_COLORS)]
@@ -179,9 +168,11 @@ class CaseTags:
         tid = self._tag_id(tag_name)
         if tid is None:
             tid = self.add_tag(tag_name, self.next_color())
-        hashes = self._source_hashes()
-        # files not (yet) in the search index – hash them directly
-        for name in {r["file"] for r in rows} - set(hashes):
+        # SHA-256 of each source file as it is now, at tagging time (the hash stored
+        # by the search index may belong to an older version of the file). Opening
+        # the index here would also create an empty one before it is built.
+        hashes: dict[str, str] = {}
+        for name in {r["file"] for r in rows}:
             path = os.path.join(self.output_dir, name)
             if os.path.isfile(path):
                 try:

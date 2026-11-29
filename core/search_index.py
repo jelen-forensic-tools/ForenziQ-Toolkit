@@ -184,7 +184,8 @@ def parse_dt(value) -> Optional[str]:
         return s
     if s.isdigit() and len(s) in (10, 13):
         return parse_dt(int(s))
-    s2 = s.replace("Z", "").split(".")[0].split("+")[0].strip()
+    s2 = re.sub(r"(\d{2}:\d{2}:\d{2})[.,]\d+", r"\1", s.replace("Z", ""))
+    s2 = s2.split("+")[0].strip()
     for fmt in _DATE_FORMATS:
         try:
             return datetime.datetime.strptime(s2, fmt).strftime("%Y-%m-%d %H:%M:%S")
@@ -859,8 +860,14 @@ class SearchIndex:
         elif num:
             cond, p = _number_condition(num)
             sql = f"SELECT {cols} FROM records r JOIN files f ON f.id = r.file_id "
-            where.append(f"r.id IN (SELECT n.record_id FROM numbers n WHERE {cond})")
-            params += p
+            text_q = fts_query(text)
+            if text_q:
+                where.append(f"(r.id IN (SELECT n.record_id FROM numbers n WHERE {cond}) "
+                             "OR r.id IN (SELECT rowid FROM records_fts WHERE records_fts MATCH ?))")
+                params += p + [text_q]
+            else:
+                where.append(f"r.id IN (SELECT n.record_id FROM numbers n WHERE {cond})")
+                params += p
         else:
             sql = f"SELECT {cols} FROM records r JOIN files f ON f.id = r.file_id "
         if files:

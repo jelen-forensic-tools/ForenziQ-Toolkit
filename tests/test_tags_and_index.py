@@ -150,3 +150,48 @@ def test_results_panel_tagging(tk_root, tmp_path, monkeypatch):
     tk_root.update()
     assert "Evidence" in dlg._tag_lbl.cget("text")
     dlg.destroy()
+
+
+def test_tagging_before_index_does_not_create_an_empty_one(tmp_path):
+    d = _case(tmp_path)
+    rows = [ct.make_row("sms.json", r, s, i) for s, i, r in ct.file_records(d, "sms.json")]
+    with ct.CaseTags(d) as tg:
+        tg.tag(rows[:1], tg.list_tags()[0]["name"])
+    assert not si.index_exists(d)
+
+
+def test_tagged_report_keeps_body_examiner_and_source(tmp_path):
+    from core.report import generate_tagged_reports
+    from core.i18n import t
+    d = _case(tmp_path)
+    rows = [ct.make_row("sms.json", r, s, i) for s, i, r in ct.file_records(d, "sms.json")]
+    with ct.CaseTags(d) as tg:
+        tg.tag(rows, "Evidence", note="see <b> & check")
+    pdf, html, n = generate_tagged_reports(d, device_info={"model": "R&D <lab>"},
+                                           case_meta={"organization": "R&D <Lab>"})
+    assert n == 2 and os.path.getsize(pdf) > 1000
+    page = open(html, encoding="utf-8").read()
+    for label in ("tag.col_tags", "tag.col_examiner", "tag.col_source"):
+        assert t(label) in page
+    assert "čau" in page                                   # the message body is shown
+
+
+def test_dotted_dates_and_digit_queries(tmp_path):
+    d = tmp_path / "case"
+    d.mkdir()
+    recs = [{"date": "12.03.2025 14:30:00", "body": "payment 2024 done"},
+            {"date": "13.03.2025", "imei": "356938035643809"}]
+    (d / "notes.json").write_text(json.dumps(recs), encoding="utf-8")
+    si.build_index(str(d))
+    with si.SearchIndex(str(d)) as ix:
+        assert len(ix.search("", date_from="2025-03-12 00:00:00", date_to="2025-03-13 23:59:59")) == 2
+        assert len(ix.search("2024")) == 1
+        assert len(ix.search("356938035643809")) == 1
+
+
+def test_float_precision_and_long_values():
+    from core import report_columns as rc
+    assert rc.fmt("gps_latitude", 50.0875123) == "50.0875123"
+    long = "a, b\nline two " * 200
+    assert rc.cell({"body": long}, "body", limit=None, collapse=False) == long.strip()
+    assert len(rc.cell({"body": long}, "body")) == 600

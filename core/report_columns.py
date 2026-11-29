@@ -163,6 +163,9 @@ def _pick(rec: dict, field: str):
 def columns(result, rows: list) -> list[tuple[str, str, float]]:
     """[(field, label, width weight)] to show for *result* (fields empty in all sampled
     rows are left out)."""
+    explicit = getattr(result, "columns", None)
+    if explicit:
+        return list(explicit)
     _group, spec = spec_of(result)
     sample = [r for r in rows[:300] if isinstance(r, dict)]
     if spec:
@@ -204,8 +207,12 @@ def is_time(field: str) -> bool:
     return any(_TIME_FIELDS.match(f) for f in field.split("|"))
 
 
-def cell(rec: dict, field: str) -> str:
-    return fmt(field.split("|")[0], _pick(rec, field)) if isinstance(rec, dict) else ""
+def cell(rec: dict, field: str, limit: int | None = 600, collapse: bool = True) -> str:
+    """Readable value of *field* ("a|b" = first non-empty). PDF cells are shortened and
+    kept on one line; Excel / HTML pass limit=None, collapse=False to keep everything."""
+    if not isinstance(rec, dict):
+        return ""
+    return fmt(field.split("|")[0], _pick(rec, field), limit, collapse)
 
 
 def _human_size(n: int) -> str:
@@ -216,7 +223,7 @@ def _human_size(n: int) -> str:
     return str(n)
 
 
-def fmt(key: str, v, limit: int = 600) -> str:
+def fmt(key: str, v, limit: int | None = 600, collapse: bool = True) -> str:
     """Value for people: lists joined, yes / no, ms times as dates, sizes in KB / MB…"""
     if v is None:
         return ""
@@ -242,7 +249,7 @@ def fmt(key: str, v, limit: int = 600) -> str:
             except (OverflowError, OSError, ValueError):
                 s = str(v)
         elif isinstance(v, float):
-            s = f"{v:,.6g}"
+            s = repr(v)              # full precision: GPS 50.0875123 must not become 50.0875
         else:
             s = str(v)
     else:
@@ -253,8 +260,9 @@ def fmt(key: str, v, limit: int = 600) -> str:
             s = t("rpt.yes") if s == "True" else t("rpt.no")
         elif _TIME_KEY.search(key or ""):
             s = _YMD_SLASH.sub(r"\1-\2-\3", s)
-    s = re.sub(r"\s+", " ", s)
-    return s if len(s) <= limit else s[:limit - 1] + "…"
+    if collapse:
+        s = re.sub(r"\s+", " ", s)
+    return s if limit is None or len(s) <= limit else s[:limit - 1] + "…"
 
 
 def grouped(results: list) -> list[tuple[str, list]]:
