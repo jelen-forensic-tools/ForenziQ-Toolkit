@@ -752,7 +752,7 @@
   "core.i18n": {
    "module": "core.i18n",
    "path": "core/i18n.py",
-   "lines": 2734,
+   "lines": 2736,
    "doc": "",
    "classes": [],
    "functions": [
@@ -1565,12 +1565,12 @@
   "gui.app": {
    "module": "gui.app",
    "path": "gui/app.py",
-   "lines": 1285,
+   "lines": 1313,
    "doc": "",
    "classes": [
     {
      "name": "ForenziQApp",
-     "methods": 51,
+     "methods": 52,
      "bases": [
       "ctk.CTk"
      ]
@@ -1792,7 +1792,7 @@
   "gui.ios_panel": {
    "module": "gui.ios_panel",
    "path": "gui/ios_panel.py",
-   "lines": 347,
+   "lines": 348,
    "doc": "gui/ios_panel.py — iOS live device extraction panel.",
    "classes": [
     {
@@ -1899,7 +1899,7 @@
   "gui.map_panel": {
    "module": "gui.map_panel",
    "path": "gui/map_panel.py",
-   "lines": 642,
+   "lines": 651,
    "doc": "gui/map_panel.py – Map of GPS locations of photos from extraction.",
    "classes": [
     {
@@ -1927,7 +1927,7 @@
   "gui.results_panel": {
    "module": "gui.results_panel",
    "path": "gui/results_panel.py",
-   "lines": 853,
+   "lines": 858,
    "doc": "ResultsPanel – two-column panel with extraction results.",
    "classes": [
     {
@@ -2018,7 +2018,7 @@
   "gui.search_panel": {
    "module": "gui.search_panel",
    "path": "gui/search_panel.py",
-   "lines": 1019,
+   "lines": 1028,
    "doc": "SearchPanel – search across all data of one extraction.",
    "classes": [
     {
@@ -2179,7 +2179,7 @@
   "gui.timeline": {
    "module": "gui.timeline",
    "path": "gui/timeline.py",
-   "lines": 863,
+   "lines": 879,
    "doc": "",
    "classes": [
     {
@@ -2191,7 +2191,7 @@
     },
     {
      "name": "TimelinePanel",
-     "methods": 29,
+     "methods": 30,
      "bases": [
       "ctk.CTkFrame"
      ]
@@ -2769,7 +2769,7 @@
   "tests.test_tags_and_index": {
    "module": "tests.test_tags_and_index",
    "path": "tests/test_tags_and_index.py",
-   "lines": 198,
+   "lines": 227,
    "doc": "Search index + tags: rows built by Results / Timeline must match the index.",
    "classes": [],
    "functions": [
@@ -2784,7 +2784,9 @@
     "test_tagging_before_index_does_not_create_an_empty_one",
     "test_tagged_report_keeps_body_examiner_and_source",
     "test_dotted_dates_and_digit_queries",
-    "test_float_precision_and_long_values"
+    "test_float_precision_and_long_values",
+    "test_timeline_survives_null_values",
+    "test_timeline_panel_new_case_replaces_old"
    ],
    "group": "tests",
    "desc": {
@@ -3574,8 +3576,8 @@
    "dst": "core.backup_results",
    "lazy": true,
    "lines": [
-    956,
-    1045
+    968,
+    1057
    ]
   },
   {
@@ -3593,7 +3595,7 @@
    "dst": "core.extractor",
    "lazy": true,
    "lines": [
-    848
+    858
    ]
   },
   {
@@ -3612,11 +3614,11 @@
    "dst": "core.report",
    "lazy": true,
    "lines": [
-    901,
-    977,
-    1073,
-    1089,
-    1196
+    913,
+    989,
+    1085,
+    1101,
+    1224
    ]
   },
   {
@@ -4162,7 +4164,7 @@
    "dst": "core.report",
    "lazy": true,
    "lines": [
-    885
+    894
    ]
   },
   {
@@ -4178,7 +4180,7 @@
    "dst": "gui.results_panel",
    "lazy": true,
    "lines": [
-    578
+    587
    ]
   },
   {
@@ -4252,8 +4254,8 @@
    "dst": "core.case_tags",
    "lazy": true,
    "lines": [
-    300,
-    305
+    302,
+    307
    ]
   },
   {
@@ -4270,7 +4272,7 @@
    "dst": "gui.tagging",
    "lazy": true,
    "lines": [
-    315
+    317
    ]
   },
   {
@@ -4642,7 +4644,9 @@
    "lines": [
     33,
     116,
-    116
+    116,
+    201,
+    215
    ]
   },
   {

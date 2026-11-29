@@ -335,6 +335,13 @@ class SearchPanel(ctk.CTkFrame):
         self._dir = output_dir
         self._dir_label.configure(text=_short_path(output_dir))
         self._intro.grid_remove()
+        # nothing of the previous case: late results, overview, source filter
+        self._query_gen += 1
+        self._last_query = None
+        self._overview_rows = []
+        self._ov_tree.delete(*self._ov_tree.get_children())
+        self._source_map = {}
+        self._source_var.set(t("srch.all_sources"))
         self._clear_results()
         self._entity_filter = None
         self._filter_btn.grid_remove()
@@ -510,13 +517,15 @@ class SearchPanel(ctk.CTkFrame):
             except Exception as e:
                 err = str(e)
             if not self._closing:
-                self.after(0, lambda: self._apply_results(gen, offset, rows, total, err))
+                self.after(0, lambda: self._apply_results(gen, offset, rows, total, err, target))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _apply_results(self, gen, offset, rows, total, err):
+    def _apply_results(self, gen, offset, rows, total, err, target=None):
         if gen != self._query_gen or self._closing:
             return                      # a newer query was started meanwhile
+        if target is not None and target != self._dir:
+            return                      # results of a case that is no longer open
         if err:
             self._count_lbl.configure(text=err, text_color=th.RED)
             return

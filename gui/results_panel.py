@@ -252,6 +252,11 @@ class ResultsPanel(ctk.CTkFrame):
         self._selected = None
         self._selected_card = None
         self._tree = None
+        # nothing of the previous case may stay in the detail pane (or be tagged there)
+        self._all_rows = []
+        self._tag_src = None
+        self._row_tags = {}
+        self._show_placeholder()
 
         # Clear the cards
         for w in self._cards_scroll.winfo_children():

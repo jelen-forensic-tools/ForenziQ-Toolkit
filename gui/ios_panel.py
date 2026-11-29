@@ -156,6 +156,8 @@ class iOSPanel(ctk.CTkFrame):
             self._selected_udid = None
             return
         labels = [f"{d['name']} ({d['udid'][:8]}…)" for d in devices]
+        # most phones are just called "iPhone": the label → UDID map tells them apart
+        self._label_udid = {lbl: d["udid"] for lbl, d in zip(labels, devices)}
         self._device_combo.configure(values=labels)
         if self._device_var.get() not in labels:
             self._device_var.set(labels[0])
@@ -163,11 +165,10 @@ class iOSPanel(ctk.CTkFrame):
             self._manager.connect_device(self._selected_udid)
 
     def _on_device_selected(self, selection: str):
-        for d in self._devices:
-            if selection.startswith(d["name"]):
-                self._selected_udid = d["udid"]
-                self._manager.connect_device(self._selected_udid)
-                break
+        udid = getattr(self, "_label_udid", {}).get(selection)
+        if udid:
+            self._selected_udid = udid
+            self._manager.connect_device(udid)
 
     # ── Library check ──────────────────────────────────────────────────────
 

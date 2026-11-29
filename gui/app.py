@@ -797,6 +797,9 @@ class ForenziQApp(ctk.CTk):
         self._device_combo.configure(values=labels)
 
         current = self._device_var.get()
+        if getattr(self, "_extracting", False):
+            # the extraction keeps its phone; a short USB drop must not switch to another one
+            return
         if current not in labels:
             self._device_var.set(labels[0])
             self.adb.connect_device(devices[0]["serial"])
@@ -809,6 +812,13 @@ class ForenziQApp(ctk.CTk):
         if not m:
             return
         serial = m.group(1)
+        if getattr(self, "_extracting", False) and serial != self.adb.connected_device:
+            self._show_error(t("err.extraction_running"))
+            cur = next((v for v in self._device_combo.cget("values")
+                        if v.endswith(f"({self.adb.connected_device})")), None)
+            if cur:
+                self._device_var.set(cur)
+            return
         self.adb.connect_device(serial)
         self.current_device = {"serial": serial, "model": selection.split("(")[0].strip()}
         self._load_device_info()
@@ -847,6 +857,7 @@ class ForenziQApp(ctk.CTk):
 
         from core.extractor import Extractor
         self.extractor = Extractor(self.adb, self.output_dir)
+        self._extracting = True
         self._extraction_panel.set_running(True)
         device_label = (self.current_device or {}).get("model", t("misc.unknown_device"))
         self._extraction_panel.log_session_start(device_label, len(modules))
@@ -894,13 +905,14 @@ class ForenziQApp(ctk.CTk):
         self.after(0, _update)
 
     def _on_extraction_done(self, results):
+        self._extracting = False
         self._extraction_results = results
         was_stopped = bool(self.extractor and self.extractor._stopped())
         report_path = ""
         try:
             from core.report import generate_report
             report_path = generate_report(results, self.device_info, self.output_dir,
-                                          case_meta=getattr(self, "_case_meta", None))
+                                          case_meta=self._current_case_meta())
         except Exception as e:
             print(f"HTML report error: {e}")
         self.after(0, lambda: self._finish_extraction(results, report_path, was_stopped))
@@ -945,8 +957,8 @@ class ForenziQApp(ctk.CTk):
         if panel is not None:
             panel.set_dir(folder)
         lp = self._view_panels.get("leapp")
-        if lp is not None and not lp._case_dir:
-            lp.set_case(folder)
+        if lp is not None:
+            lp.set_case(folder)          # always the current case, never an earlier one
 
     def _on_backup_finished(self, target: str):
         """Backup import done → read its output tables back and continue like an
@@ -1066,7 +1078,7 @@ class ForenziQApp(ctk.CTk):
         if not self._ensure_results():
             return
 
-        case_meta = getattr(self, "_case_meta", None)
+        case_meta = self._current_case_meta()
         results, info, out = self._extraction_results, self.device_info, self.output_dir
 
         def _build():
@@ -1088,7 +1100,7 @@ class ForenziQApp(ctk.CTk):
         def _build():
             from core.report import generate_excel_report
             return generate_excel_report(results, info, out,
-                                         case_meta=getattr(self, "_case_meta", None))
+                                         case_meta=self._current_case_meta())
 
         self._run_report_job("Excel", _build,
                              lambda path: os.startfile(path) if os.path.exists(path) else None,
@@ -1102,9 +1114,25 @@ class ForenziQApp(ctk.CTk):
             return
         EvidenceCaseDialog(self, on_submit=self._do_generate_evidence)
 
+    def _current_case_meta(self):
+        """Case details of the *current* output folder (never those of an earlier case):
+        entered in this session for this folder, else read from its evidence manifest."""
+        out = os.path.normcase(os.path.abspath(self.output_dir)) if self.output_dir else ""
+        stored = getattr(self, "_case_meta_store", None)
+        if stored and out and stored[0] == out:
+            return stored[1]
+        if out:
+            try:
+                with open(os.path.join(self.output_dir, "evidence_manifest.json"),
+                          encoding="utf-8") as f:
+                    return json.load(f).get("case") or None
+            except (OSError, ValueError, AttributeError):
+                pass
+        return None
+
     def _do_generate_evidence(self, case_meta: dict):
-        # Remember the case details → also used on the PDF report cover page
-        self._case_meta = case_meta
+        # Remember the case details for this folder → also used on the report cover page
+        self._case_meta_store = (os.path.normcase(os.path.abspath(self.output_dir)), case_meta)
         def _worker():
             try:
                 path, manifest = generate_manifest(
@@ -1172,7 +1200,7 @@ class ForenziQApp(ctk.CTk):
         is the current output folder, otherwise None → read from the folder's files."""
         if self.output_dir and folder and \
                 os.path.normcase(os.path.abspath(folder)) == os.path.normcase(os.path.abspath(self.output_dir)):
-            return self.device_info or None, getattr(self, "_case_meta", None)
+            return self.device_info or None, self._current_case_meta()
         return None, None
 
     def _open_report(self):
@@ -1186,7 +1214,7 @@ class ForenziQApp(ctk.CTk):
             if not self._ensure_results():
                 return
         results = self._extraction_results
-        case_meta = getattr(self, "_case_meta", None)
+        case_meta = self._current_case_meta()
 
         # Re-generate so the report reflects the current case details and Settings
         # (branding, logos) – same behaviour as the PDF export.

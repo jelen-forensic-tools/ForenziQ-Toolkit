@@ -159,13 +159,13 @@ class iOSBackupPanel(ctk.CTkFrame):
             enc = "🔒" if b.get("encrypted") else ""
             lbl = f"{enc}{b['device_name']} – iOS {b['ios_version']} ({b['udid'][:8]}…)"
             labels.append(lbl)
-        self._update_backup_list._backups = backups   # store reference
+        self._backups = backups
         self._found_combo.configure(values=labels)
         self._found_var.set(labels[0])
         self._on_found_selected(labels[0])
 
     def _on_found_selected(self, selection: str):
-        backups = getattr(self._update_backup_list, "_backups", [])
+        backups = getattr(self, "_backups", [])
         for b in backups:
             short = b["udid"][:8]
             if short in selection:
@@ -355,5 +355,5 @@ class iOSBackupPanel(ctk.CTkFrame):
         here we only re-render the dynamic combined device badge for the
         currently selected backup. No disk re-scan and no output reset."""
         sel = self._found_var.get()
-        if sel and getattr(self._update_backup_list, "_backups", None):
+        if sel and getattr(self, "_backups", None):
             self._on_found_selected(sel)

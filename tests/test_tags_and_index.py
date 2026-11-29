@@ -195,3 +195,32 @@ def test_float_precision_and_long_values():
     long = "a, b\nline two " * 200
     assert rc.cell({"body": long}, "body", limit=None, collapse=False) == long.strip()
     assert len(rc.cell({"body": long}, "body")) == 600
+
+
+def test_timeline_survives_null_values(tmp_path):
+    from gui.timeline import load_events
+    d = tmp_path / "case"
+    d.mkdir()
+    (d / "sms.json").write_text(json.dumps([{"date": "2026-01-02 10:00:00", "body": None,
+                                             "address": None}]), encoding="utf-8")
+    (d / "browser_history.json").write_text(json.dumps([{"date": "2026-01-02 11:00:00",
+                                                         "url": None, "title": None}]), encoding="utf-8")
+    (d / "file_analysis.json").write_text(json.dumps({"files": [
+        {"filename": None, "date_taken": "2026:01:04 12:00:00", "camera_model": None,
+         "gps_latitude": "50.1", "gps_longitude": None}]}), encoding="utf-8")
+    assert len(load_events(str(d))) == 3
+
+
+def test_timeline_panel_new_case_replaces_old(tk_root, tmp_path):
+    from gui.timeline import TimelinePanel
+    a = _case(tmp_path)
+    b = tmp_path / "empty_case"
+    b.mkdir()
+    panel = TimelinePanel(tk_root)
+    panel._apply_events([{"dt": __import__("datetime").datetime(2026, 1, 1), "source": "sms",
+                          "title": "old", "detail": "", "raw": {}, "ref": ("sms.json", "", 0)}])
+    panel.load_dir(str(b))
+    assert panel._events == [] and not panel._dot_map
+    panel._apply_events([], token=panel._load_token)
+    assert panel._events == [] and panel._loading is False
+    panel.destroy()

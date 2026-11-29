@@ -274,8 +274,17 @@ class MapPanel(ctk.CTkFrame):
     def _apply_data(self, photos: list[dict]):
         self._photos = photos
         self._load_btn.configure(state="normal")
+        # the previous case must not stay on the map, in the list or in the detail
+        self._selected_idx = None
+        self._preview_token += 1
+        self._preview_path = None
+        self._preview_lbl.grid_remove()
+        self._detail_lbl.configure(text=t("map.detail_empty"), text_color=TEXT_MUTED)
+        self._count_lbl.configure(text=f"{len(photos)} photos")
 
         if not photos:
+            self._rebuild_list()
+            self._rebuild_markers()
             self._status_lbl.configure(
                 text=t("map.no_gps"), text_color=TEXT_MUTED
             )
@@ -448,7 +457,7 @@ class MapPanel(ctk.CTkFrame):
             f"📍 {lat:.6f}, {lon:.6f}" if isinstance(lat, float) else f"📍 {lat}, {lon}",
         ]
         if alt is not None:
-            lines.append(f"⛰  {alt} m n.m.")
+            lines.append(f"⛰  {alt} m")
         if camera != "—":
             lines.append(f"📷 {camera}")
         if mp:

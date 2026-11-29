@@ -483,6 +483,7 @@ TRANSLATIONS = {
         # Errors / misc
         "err.title":         "Chyba",
         "err.no_device":     "Nejprve vyberte zařízení.",
+        "err.extraction_running": "Probíhá extrakce – zařízení nelze během ní přepnout.",
         "err.no_results":    "Nejsou k dispozici výsledky extrakce.",
         "err.no_output":     "Výstupní složka není nastavena.",
         "err.no_extraction": "Nejprve proveďte extrakci dat.",
@@ -1820,6 +1821,7 @@ TRANSLATIONS = {
         # Errors / misc
         "err.title":         "Error",
         "err.no_device":     "Please select a device first.",
+        "err.extraction_running": "An extraction is running – the device cannot be switched now.",
         "err.no_results":    "No extraction results available.",
         "err.no_output":     "Output folder is not set.",
         "err.no_extraction": "Please run extraction first.",

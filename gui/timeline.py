@@ -73,7 +73,7 @@ def load_events(output_dir: str) -> list[dict]:
         dt = _parse_dt(msg.get("date", ""))
         _add(dt, "sms",
              f"{msg.get('direction','')} — {msg.get('address','?')}",
-             msg.get("body", "")[:80], msg, ("sms.json", "", i))
+             str(msg.get("body") or "")[:80], msg, ("sms.json", "", i))
 
     for i, c in _list("call_logs.json"):
         if not isinstance(c, dict):
@@ -81,15 +81,15 @@ def load_events(output_dir: str) -> list[dict]:
         dt = _parse_dt(c.get("date", ""))
         _add(dt, "call",
              f"{c.get('type','')} — {c.get('number','?')}",
-             c.get("duration", ""), c, ("call_logs.json", "", i))
+             str(c.get("duration") or ""), c, ("call_logs.json", "", i))
 
     for i, h in _list("browser_history.json"):
         if not isinstance(h, dict):
             continue
         dt = _parse_dt(h.get("date") or h.get("last_visit") or "")
         _add(dt, "browser",
-             h.get("title", "") or h.get("url", "")[:60],
-             h.get("url", "")[:100], h, ("browser_history.json", "", i))
+             str(h.get("title") or "") or str(h.get("url") or "")[:60],
+             str(h.get("url") or "")[:100], h, ("browser_history.json", "", i))
 
     fa = _load(os.path.join(output_dir, "file_analysis.json"))
     files = fa.get("files", fa) if isinstance(fa, dict) else fa
@@ -102,10 +102,12 @@ def load_events(output_dir: str) -> list[dict]:
             dt = (_parse_dt(f.get("date_taken", "")) or
                   _parse_dt(f.get("modified", "")))
             src = "photo" if f.get("type") == "image" else "file"
-            gps = (f" [{f['gps_latitude']:.4f}, {f['gps_longitude']:.4f}]"
-                   if "gps_latitude" in f else "")
-            _add(dt, src, f.get("filename", ""),
-                 f.get("camera_model", "") + gps, f, ("file_analysis.json", fa_section, i))
+            try:
+                gps = f" [{float(f['gps_latitude']):.4f}, {float(f['gps_longitude']):.4f}]"
+            except (KeyError, TypeError, ValueError):
+                gps = ""
+            _add(dt, src, str(f.get("filename") or ""),
+                 str(f.get("camera_model") or "") + gps, f, ("file_analysis.json", fa_section, i))
 
     # ── Backup imports (Samsung Smart Switch) ────────────────────────────────
     for i, m in _list("media_index.json"):
@@ -120,8 +122,8 @@ def load_events(output_dir: str) -> list[dict]:
     for i, n in _list("notes.json"):
         if isinstance(n, dict):
             dt = _parse_dt(n.get("modified") or "") or _parse_dt(n.get("created") or "")
-            _add(dt, "note", n.get("title") or n.get("content", "")[:60],
-                 n.get("content", "")[:100], n, ("notes.json", "", i))
+            _add(dt, "note", n.get("title") or str(n.get("content") or "")[:60],
+                 str(n.get("content") or "")[:100], n, ("notes.json", "", i))
 
     for i, c in _list("clipboard.json"):
         if isinstance(c, dict):
@@ -464,22 +466,36 @@ class TimelinePanel(ctk.CTkFrame):
             self.load_dir(folder)
 
     def load_dir(self, output_dir: str):
-        """Start loading in a background thread – does not block the UI."""
-        if self._loading:
-            return
+        """Start loading in a background thread – does not block the UI. A newer call
+        wins over one still loading; the previous case is cleared from the view first."""
         self._loading = True
+        self._load_token = getattr(self, "_load_token", 0) + 1
+        token = self._load_token
         self._output_dir = output_dir
+        self._clear_view()
         self._dir_label.configure(text=os.path.basename(output_dir))
         self._load_btn.configure(state="disabled", text=t("tl.loading_btn"))
         self._stats_lbl.configure(text=t("tl.loading_data"))
 
         def _worker():
-            events = load_events(output_dir)
-            self.after(0, lambda: self._apply_events(events))
+            try:
+                events = load_events(output_dir)
+            except Exception:                 # damaged source file: show what we have
+                events = []
+            self.after(0, lambda: self._apply_events(events, token))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _apply_events(self, events: list[dict]):
+    def _clear_view(self):
+        self._events = []
+        self._view_start = self._view_end = None
+        self._dot_map.clear()
+        self._canvas.delete("all")
+        self._placeholder.grid()
+
+    def _apply_events(self, events: list[dict], token: int | None = None):
+        if token is not None and token != getattr(self, "_load_token", token):
+            return                            # an older folder finished after a newer one
         self._loading = False
         self._load_btn.configure(state="normal", text=t("tl.load"))
         self._events = events
