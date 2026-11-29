@@ -171,6 +171,7 @@ class iOSRamdiskAcquirer:
                 on_done([], f"{t('rd.err_connect')}: {e}")
                 return
 
+            results: list[RamdiskResult] = []
             try:
                 if do_mount:
                     self._log(t("rd.log_mounting"))
@@ -179,7 +180,6 @@ class iOSRamdiskAcquirer:
                         if line.strip():
                             self._log("  " + line.strip())
 
-                results: list[RamdiskResult] = []
                 total = len(modules)
                 elapsed: list[float] = []
                 for i, module in enumerate(modules, 1):
@@ -197,6 +197,8 @@ class iOSRamdiskAcquirer:
                     if on_module_done:
                         on_module_done(res, i, total, dt, avg)
                 on_done(results, "")
+            except Exception as e:          # e.g. SSH timeout / dropped channel: never hang
+                on_done(results, f"{t('rd.err_connect')}: {e}")
             finally:
                 try:
                     if self._sftp:

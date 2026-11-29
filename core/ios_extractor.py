@@ -142,8 +142,12 @@ class iOSExtractor:
         def _progress(remote_path: str):
             self._log(t("x.copying").format(name=os.path.basename(remote_path)))
 
-        copied = self.manager.pull_photos(photos_dir, progress_cb=_progress)
+        copied: list = []
+        try:
+            self.manager.pull_photos(photos_dir, progress_cb=_progress, copied=copied)
+        except Exception as e:                    # partial copy: keep it, but say so
+            res.error = str(e)
         res.data = [{"filename": os.path.basename(p)} for p in copied]
         res.file_path = photos_dir
         res.count = len(copied)
-        res.success = True
+        res.success = not res.error

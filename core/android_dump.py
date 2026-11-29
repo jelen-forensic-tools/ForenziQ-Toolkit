@@ -773,11 +773,14 @@ class AndroidDumpAnalyzer:
             body = m["body"] or ""
             if not body and m["mtype"] not in (0, None):
                 body = f"[{t('adump.wa_media')} {m['mtype']}]"
+            sender_jid = m["sender"] or ""
+            if not m["from_me"] and not sender_jid and not jid.endswith("@g.us"):
+                sender_jid = jid            # one-to-one chat: the other party wrote it
             out.append({
                 "date": _ms(m["ts"]),
                 "chat": m["subject"] or names.get(jid, "") or jid.split("@")[0],
                 "jid": jid,
-                "sender": "" if m["from_me"] else (names.get(m["sender"] or "", "") or (m["sender"] or "").split("@")[0]),
+                "sender": "" if m["from_me"] else (names.get(sender_jid, "") or sender_jid.split("@")[0]),
                 "from_me": t("val.yes") if m["from_me"] else t("val.no"),
                 "body": body,
                 "app": app,

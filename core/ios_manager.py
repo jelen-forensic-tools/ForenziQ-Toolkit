@@ -183,12 +183,10 @@ class iOSManager:
     # ── Data access ────────────────────────────────────────────────────────
 
     def get_device_info(self) -> dict:
+        """Device details; {} without a connection. Errors are raised to the caller."""
         if not self._lockdown:
             return {}
-        try:
-            return _run(self._get_device_info(), timeout=60)
-        except Exception as e:
-            return {"error": str(e)}
+        return _run(self._get_device_info(), timeout=60)
 
     async def _get_device_info(self) -> dict:
         ld = self._lockdown
@@ -224,12 +222,10 @@ class iOSManager:
         }
 
     def get_installed_apps(self) -> list[dict]:
+        """User apps; [] without a connection. Errors are raised to the caller."""
         if not self._lockdown:
             return []
-        try:
-            return _run(self._get_installed_apps(), timeout=300)
-        except Exception:
-            return []
+        return _run(self._get_installed_apps(), timeout=300)
 
     async def _get_installed_apps(self) -> list[dict]:
         from pymobiledevice3.services.installation_proxy import InstallationProxyService
@@ -245,16 +241,15 @@ class iOSManager:
             })
         return result
 
-    def pull_photos(self, dest_dir: str, progress_cb=None) -> list[str]:
-        """Copy DCIM folder via AFC. Returns list of copied local paths."""
+    def pull_photos(self, dest_dir: str, progress_cb=None,
+                    copied: Optional[list] = None) -> list[str]:
+        """Copy DCIM folder via AFC. Returns list of copied local paths. On an error the
+        exception is raised; `copied` (if passed) still lists what was copied so far."""
+        copied = [] if copied is None else copied
         if not self._lockdown:
-            return []
+            return copied
         os.makedirs(dest_dir, exist_ok=True)
-        copied: list[str] = []
-        try:
-            _run(self._pull_photos(dest_dir, copied, progress_cb))
-        except Exception:
-            pass
+        _run(self._pull_photos(dest_dir, copied, progress_cb))
         return copied
 
     async def _pull_photos(self, dest_dir: str, copied: list, progress_cb):

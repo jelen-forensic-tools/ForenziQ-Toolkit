@@ -449,7 +449,7 @@
   "core.android_dump": {
    "module": "core.android_dump",
    "path": "core/android_dump.py",
-   "lines": 1000,
+   "lines": 1003,
    "doc": "core/android_dump.py — analysis of Android physical dumps (eMMC/UFS images).",
    "classes": [
     {
@@ -750,7 +750,7 @@
   "core.i18n": {
    "module": "core.i18n",
    "path": "core/i18n.py",
-   "lines": 2726,
+   "lines": 2728,
    "doc": "",
    "classes": [],
    "functions": [
@@ -808,7 +808,7 @@
   "core.ios_backup_parser": {
    "module": "core.ios_backup_parser",
    "path": "core/ios_backup_parser.py",
-   "lines": 1026,
+   "lines": 1110,
    "doc": "core/ios_backup_parser.py — Parses iTunes/Finder iOS backups (unencrypted and encrypted).",
    "classes": [
     {
@@ -832,7 +832,7 @@
     },
     {
      "name": "iOSBackupParser",
-     "methods": 34,
+     "methods": 36,
      "bases": []
     }
    ],
@@ -855,7 +855,7 @@
   "core.ios_extractor": {
    "module": "core.ios_extractor",
    "path": "core/ios_extractor.py",
-   "lines": 150,
+   "lines": 154,
    "doc": "core/ios_extractor.py — iOS live device extraction engine.",
    "classes": [
     {
@@ -886,7 +886,7 @@
   "core.ios_manager": {
    "module": "core.ios_manager",
    "path": "core/ios_manager.py",
-   "lines": 308,
+   "lines": 303,
    "doc": "core/ios_manager.py — iOS device manager via pymobiledevice3.",
    "classes": [
     {
@@ -919,7 +919,7 @@
   "core.ios_ramdisk": {
    "module": "core.ios_ramdisk",
    "path": "core/ios_ramdisk.py",
-   "lines": 331,
+   "lines": 333,
    "doc": "core/ios_ramdisk.py — Forensic acquisition from a booted SSH ramdisk",
    "classes": [
     {
@@ -952,7 +952,7 @@
   "core.leapp": {
    "module": "core.leapp",
    "path": "core/leapp.py",
-   "lines": 529,
+   "lines": 566,
    "doc": "core/leapp.py — run ALEAPP / iLEAPP (Alexis Brignoni, MIT licence) as external tools and",
    "classes": [
     {
@@ -2575,7 +2575,7 @@
   "tests.test_ios_backup": {
    "module": "tests.test_ios_backup",
    "path": "tests/test_ios_backup.py",
-   "lines": 137,
+   "lines": 212,
    "doc": "iOS backup parsing and decryption on synthetic backups (tests/ios_builder.py).",
    "classes": [],
    "functions": [
@@ -2587,7 +2587,9 @@
     "test_encrypted_backup_without_password",
     "test_device_info",
     "test_keybag_rejects_wrong_password",
-    "test_decrypt_file_strips_padding"
+    "test_decrypt_file_strips_padding",
+    "rich_backup",
+    "test_more_ios_modules"
    ],
    "group": "tests",
    "desc": {
@@ -2605,7 +2607,7 @@
   "tests.test_leapp": {
    "module": "tests.test_leapp",
    "path": "tests/test_leapp.py",
-   "lines": 139,
+   "lines": 154,
    "doc": "ALEAPP / iLEAPP integration, tested with a fake CLI (tests/fixtures/fake_leapp.py).",
    "classes": [],
    "functions": [
@@ -2615,7 +2617,8 @@
     "test_import_existing_report_from_parent_folder",
     "test_stop_kills_the_tool",
     "test_exe_architecture_check",
-    "test_panel_run"
+    "test_panel_run",
+    "test_second_input_is_merged_not_overwritten"
    ],
    "group": "tests",
    "desc": {
@@ -2960,7 +2963,7 @@
    "lazy": false,
    "lines": [
     35,
-    977
+    980
    ]
   },
   {
@@ -3181,7 +3184,7 @@
    "dst": "core.ios_backup_crypto",
    "lazy": true,
    "lines": [
-    265
+    266
    ]
   },
   {

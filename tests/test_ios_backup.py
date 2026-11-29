@@ -134,3 +134,78 @@ def test_decrypt_file_strips_padding(encrypted_backup, size):
     fkey = os.urandom(32)
     enc = aes_cbc_encrypt(fkey, content)
     assert eb.decrypt_file(_mbfile_blob(size, aes_key_wrap(class_key, fkey)), enc) == content
+
+
+# ── more modules, in the real iOS layouts ───────────────────────────────────
+
+def _wal_db(tmp, script, rows_main, rows_wal):
+    """(db bytes, wal bytes): rows_main checkpointed, rows_wal only in the WAL file."""
+    import sqlite3
+    p = os.path.join(tmp, "w.db")
+    c = sqlite3.connect(p)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.executescript(script)
+    for sql in rows_main:
+        c.execute(sql)
+    c.commit()
+    c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    for sql in rows_wal:
+        c.execute(sql)
+    c.commit()
+    db, wal = open(p, "rb").read(), open(p + "-wal", "rb").read()
+    c.close()
+    return db, wal
+
+
+@pytest.fixture(scope="module")
+def rich_backup(tmp_path_factory):
+    import plistlib
+    tmp = str(tmp_path_factory.mktemp("rich"))
+    b = BackupBuilder(os.path.join(tmp, "backup"), PASSWORD)
+    # Safari: the newest visit exists only in History.db-wal; the WAL is listed first
+    db, wal = _wal_db(tmp, "CREATE TABLE history_items (ROWID INTEGER PRIMARY KEY, url TEXT, title TEXT);"
+                           "CREATE TABLE history_visits (ROWID INTEGER PRIMARY KEY, history_item INTEGER,"
+                           " visit_time REAL);",
+                      ["INSERT INTO history_items VALUES (1, 'https://old.example', 'old')",
+                       "INSERT INTO history_visits VALUES (1, 1, 700000000)"],
+                      ["INSERT INTO history_items VALUES (2, 'https://new.example', 'new')",
+                       "INSERT INTO history_visits VALUES (2, 2, 700000500)"])
+    b.add_file("AppDomain-com.apple.mobilesafari", "Library/Safari/History.db-wal", wal)
+    b.add_file("AppDomain-com.apple.mobilesafari", "Library/Safari/History.db", db)
+    # Calendar.sqlitedb (not CoreData)
+    b.add_sqlite("HomeDomain", "Library/Calendar/Calendar.sqlitedb",
+                 "CREATE TABLE CalendarItem (ROWID INTEGER PRIMARY KEY, summary TEXT, description TEXT,"
+                 " start_date REAL, end_date REAL, location_id INTEGER);"
+                 "CREATE TABLE Location (ROWID INTEGER PRIMARY KEY, title TEXT);",
+                 {"CalendarItem": [(1, "Schůzka", "agenda", 700000000.0, 700003600.0, 1)],
+                  "Location": [(1, "Praha")]})
+    # Notes, iOS 9+ app group, versioned column names
+    b.add_sqlite("AppDomainGroup-group.com.apple.notes", "NoteStore.sqlite",
+                 "CREATE TABLE ZICCLOUDSYNCINGOBJECT (Z_PK INTEGER PRIMARY KEY, ZTITLE1 TEXT,"
+                 " ZTITLE2 TEXT, ZSNIPPET TEXT, ZCREATIONDATE3 REAL, ZMODIFICATIONDATE1 REAL);",
+                 {"ZICCLOUDSYNCINGOBJECT": [(1, "Nákup", None, "mléko", 700000000.0, 700000100.0),
+                                            (2, None, "Folder", None, None, None)]})
+    # Wi-Fi, SystemPreferencesDomain
+    b.add_file("SystemPreferencesDomain", "SystemConfiguration/com.apple.wifi.plist",
+               plistlib.dumps({"List of known networks": [{"SSID_STR": "DomaWiFi", "SecurityType": "WPA2"}]}))
+    # Viber
+    b.add_sqlite("AppDomainGroup-group.viber.share.container", "com.viber/database/Contacts.data",
+                 "CREATE TABLE ZVIBERMESSAGE (Z_PK INTEGER PRIMARY KEY, ZTEXT TEXT, ZDATE REAL, ZSTATE TEXT);",
+                 {"ZVIBERMESSAGE": [(1, "ahoj", 700000000.0, "received"),
+                                    (2, "čau", 700000100.0, "delivered")]})
+    return b.build()
+
+
+def test_more_ios_modules(rich_backup, tmp_path):
+    results, err = _run(rich_backup, str(tmp_path), PASSWORD,
+                        ("safari_history", "calendar", "notes", "wifi_networks", "viber"))
+    assert err == ""
+    by = {r.module: r for r in results}
+    assert all(r.success for r in results), {r.module: r.error for r in results}
+    assert [h["url"] for h in by["safari_history"].data] == ["https://new.example", "https://old.example"]
+    ev = by["calendar"].data[0]
+    assert ev["title"] == "Schůzka" and ev["location"] == "Praha" and ev["start"] == "2023-03-08 20:26:40"
+    assert [n["title"] for n in by["notes"].data] == ["Nákup"]
+    assert by["wifi_networks"].data[0]["ssid"] == "DomaWiFi"
+    viber = {m["body"]: m["from_me"] for m in by["viber"].data}
+    assert viber == {"ahoj": "No", "čau": "Yes"}

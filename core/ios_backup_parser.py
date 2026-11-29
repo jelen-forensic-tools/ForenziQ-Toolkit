@@ -146,6 +146,7 @@ class iOSBackupParser:
         self._crypto = None          # EncryptedBackup instance for encrypted backups
         self._dec_dir: Optional[str] = None   # temp folder with decrypted files
         self._dec_cache: dict = {}   # fileID → path of the decrypted file
+        self._sidecars: dict = {}    # local db path → {"-wal": path, "-shm": path}
 
     def stop(self):
         self._stop_event.set()
@@ -352,20 +353,45 @@ class iOSBackupParser:
 
     # ── SQLite helpers ─────────────────────────────────────────────────────
 
+    # SQLite companions (-wal holds the newest records) must never be picked as the
+    # database itself; they are copied next to it instead.
+    _NOT_SIDECAR = ("AND relativePath NOT LIKE '%-wal' AND relativePath NOT LIKE '%-shm' "
+                    "AND relativePath NOT LIKE '%-journal' AND relativePath NOT LIKE '%-lock' ")
+
+    def _with_sidecars(self, manifest_db: str, conn, domain: str, rel: str,
+                       path: Optional[str]) -> Optional[str]:
+        """Materialise the -wal / -shm of a found database and remember them for _open_db."""
+        if not path:
+            return path
+        side = {}
+        for suffix in ("-wal", "-shm"):
+            row = conn.execute("SELECT fileID FROM Files WHERE domain=? AND relativePath=?",
+                               (domain, rel + suffix)).fetchone()
+            if row:
+                p = self._fid_to_path(manifest_db, row[0])
+                if p:
+                    side[suffix] = p
+        if side:
+            self._sidecars[path] = side
+        return path
+
     def _find_file(self, manifest_db: str, domain: str, path_like: str) -> Optional[str]:
         """Locate a backup file by domain + LIKE pattern. Returns local path or None."""
         try:
             conn = sqlite3.connect(manifest_db)
-            cur = conn.cursor()
-            cur.execute(
-                "SELECT fileID FROM Files WHERE domain=? AND relativePath LIKE ?",
+            row = conn.execute(
+                "SELECT fileID, domain, relativePath FROM Files WHERE domain=? "
+                "AND relativePath LIKE ? " + self._NOT_SIDECAR +
+                "ORDER BY length(relativePath)",
                 (domain, path_like),
-            )
-            row = cur.fetchone()
-            conn.close()
+            ).fetchone()
             if not row:
+                conn.close()
                 return None
-            return self._fid_to_path(manifest_db, row[0])
+            path = self._with_sidecars(manifest_db, conn, row[1], row[2],
+                                       self._fid_to_path(manifest_db, row[0]))
+            conn.close()
+            return path
         except Exception:
             return None
 
@@ -399,19 +425,24 @@ class iOSBackupParser:
             cur = conn.cursor()
             if domain_like:
                 cur.execute(
-                    "SELECT fileID FROM Files WHERE domain LIKE ? AND relativePath LIKE ?",
+                    "SELECT fileID, domain, relativePath FROM Files WHERE domain LIKE ? "
+                    "AND relativePath LIKE ? " + self._NOT_SIDECAR + "ORDER BY length(relativePath)",
                     (domain_like, path_like),
                 )
             else:
                 cur.execute(
-                    "SELECT fileID FROM Files WHERE relativePath LIKE ?",
+                    "SELECT fileID, domain, relativePath FROM Files WHERE relativePath LIKE ? "
+                    + self._NOT_SIDECAR + "ORDER BY length(relativePath)",
                     (path_like,),
                 )
             row = cur.fetchone()
-            conn.close()
             if not row:
+                conn.close()
                 return None
-            return self._fid_to_path(manifest_db, row[0])
+            path = self._with_sidecars(manifest_db, conn, row[1], row[2],
+                                       self._fid_to_path(manifest_db, row[0]))
+            conn.close()
+            return path
         except Exception:
             return None
 
@@ -425,6 +456,8 @@ class iOSBackupParser:
             fd, tmp = tempfile.mkstemp(suffix=".sqlite", dir=work)
             os.close(fd)
             shutil.copy2(file_path, tmp)
+            for suffix, side in self._sidecars.get(file_path, {}).items():
+                shutil.copy2(side, tmp + suffix)       # newest records live in the WAL
             conn = sqlite3.connect(tmp, factory=_WorkCopyConnection)
             conn.row_factory = sqlite3.Row
             conn.tmp_path = tmp
@@ -440,6 +473,9 @@ class iOSBackupParser:
             conn.close()
             if tmp and os.path.isfile(tmp):
                 os.unlink(tmp)
+                for suffix in ("-wal", "-shm", "-journal"):
+                    if os.path.isfile(tmp + suffix):
+                        os.unlink(tmp + suffix)
                 for d in (os.path.dirname(tmp), os.path.dirname(os.path.dirname(tmp))):
                     try:
                         os.rmdir(d)                     # TEMP/db and TEMP, once empty
@@ -588,37 +624,56 @@ class iOSBackupParser:
         res.count = len(data)
         res.success = True
 
+    @staticmethod
+    def _columns(conn, table: str) -> list[str]:
+        try:
+            return [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+        except sqlite3.Error:
+            return []
+
     def _do_notes(self, res: iOSBackupResult, manifest_db: str):
-        db = self._find_file(manifest_db, "HomeDomain", "%NoteStore.sqlite%")
+        # iOS 9+: NoteStore.sqlite in AppDomainGroup-group.com.apple.notes;
+        # older iOS: Library/Notes/notes.sqlite in HomeDomain
+        db = (self._find_file_like(manifest_db, "%NoteStore.sqlite", "%apple.notes%")
+              or self._find_file_like(manifest_db, "%NoteStore.sqlite")
+              or self._find_file(manifest_db, "HomeDomain", "%Library/Notes/notes.sqlite"))
         conn = self._open_db(db)
         if not conn:
             res.error = t("err.not_found").format(name="NoteStore.sqlite")
             return
         data: list[dict] = []
         try:
-            cur = conn.cursor()
-            cur.execute("""
-                SELECT ZTITLE, ZSNIPPET, ZCREATIONDATE, ZMODIFICATIONDATE
-                FROM ZICCLOUDSYNCINGOBJECT
-                WHERE ZTITLE IS NOT NULL
-                ORDER BY ZMODIFICATIONDATE DESC
-            """)
-            for row in cur.fetchall():
+            cols = self._columns(conn, "ZICCLOUDSYNCINGOBJECT")
+            if cols:
+                # the column suffixes differ between iOS versions (ZTITLE1, ZCREATIONDATE3...)
+                pick = lambda *names: next((n for n in names if n in cols), None)
+                title = pick("ZTITLE1", "ZTITLE")
+                created = pick("ZCREATIONDATE3", "ZCREATIONDATE1", "ZCREATIONDATE")
+                modified = pick("ZMODIFICATIONDATE1", "ZMODIFICATIONDATE")
+                snippet = pick("ZSNIPPET")
+                sel = ", ".join(f"{c or 'NULL'} AS {a}" for c, a in (
+                    (title, "t"), (snippet, "s"), (created, "c"), (modified, "m")))
+                rows = conn.execute(f"SELECT {sel} FROM ZICCLOUDSYNCINGOBJECT "
+                                    f"WHERE {title} IS NOT NULL ORDER BY m DESC").fetchall()
+            else:                                            # old notes.sqlite
+                rows = conn.execute("SELECT ZTITLE AS t, ZSUMMARY AS s, ZCREATIONDATE AS c, "
+                                    "ZMODIFICATIONDATE AS m FROM ZNOTE ORDER BY m DESC").fetchall()
+            for row in rows:
                 data.append({
-                    "title":    row["ZTITLE"] or "",
-                    "preview":  row["ZSNIPPET"] or "",
-                    "created":  self._ios_ts(row["ZCREATIONDATE"]),
-                    "modified": self._ios_ts(row["ZMODIFICATIONDATE"]),
+                    "title":    row["t"] or "",
+                    "preview":  row["s"] or "",
+                    "created":  self._ios_ts(row["c"]),
+                    "modified": self._ios_ts(row["m"]),
                 })
-        except Exception:
-            pass
+        except sqlite3.Error as e:
+            res.error = str(e)
         finally:
             self._close_db(conn)
         res.data = data
         res.file_path = self._save_json("notes", data)
         res.count = len(data)
         res.success = bool(data)
-        if not data:
+        if not data and not res.error:
             res.error = t("iosx.no_notes")
 
     def _do_calendar(self, res: iOSBackupResult, manifest_db: str):
@@ -630,35 +685,40 @@ class iOSBackupParser:
             return
         data: list[dict] = []
         try:
-            cur = conn.cursor()
-            cur.execute("""
-                SELECT ZSUMMARY, ZNOTES, ZDTSTART, ZDTEND, ZLOCATION
-                FROM ZCALENDARITEM
-                WHERE ZSUMMARY IS NOT NULL
-                ORDER BY ZDTSTART DESC
-            """)
-            for row in cur.fetchall():
+            if self._columns(conn, "CalendarItem"):
+                has_loc = bool(self._columns(conn, "Location"))
+                rows = conn.execute(
+                    "SELECT ci.summary AS t, ci.description AS n, ci.start_date AS s, "
+                    "ci.end_date AS e, " + ("l.title" if has_loc else "NULL") + " AS l "
+                    "FROM CalendarItem ci "
+                    + ("LEFT JOIN Location l ON l.ROWID = ci.location_id " if has_loc else "")
+                    + "ORDER BY ci.start_date DESC").fetchall()
+            else:                                            # CoreData layout (older tools)
+                rows = conn.execute("SELECT ZSUMMARY AS t, ZNOTES AS n, ZDTSTART AS s, "
+                                    "ZDTEND AS e, ZLOCATION AS l FROM ZCALENDARITEM "
+                                    "ORDER BY ZDTSTART DESC").fetchall()
+            for row in rows:
                 data.append({
-                    "title":    row["ZSUMMARY"] or "",
-                    "notes":    row["ZNOTES"] or "",
-                    "start":    self._ios_ts(row["ZDTSTART"]),
-                    "end":      self._ios_ts(row["ZDTEND"]),
-                    "location": row["ZLOCATION"] or "",
+                    "title":    row["t"] or "",
+                    "notes":    row["n"] or "",
+                    "start":    self._ios_ts(row["s"]),
+                    "end":      self._ios_ts(row["e"]),
+                    "location": row["l"] or "",
                 })
-        except Exception:
-            pass
+        except sqlite3.Error as e:
+            res.error = str(e)
         finally:
             self._close_db(conn)
         res.data = data
         res.file_path = self._save_json("calendar", data)
         res.count = len(data)
         res.success = bool(data)
-        if not data:
+        if not data and not res.error:
             res.error = t("iosx.no_events")
 
     def _do_safari(self, res: iOSBackupResult, manifest_db: str):
-        db = self._find_file(manifest_db, "HomeDomain",
-                             "%Safari/History.db%")
+        db = (self._find_file(manifest_db, "HomeDomain", "%Safari/History.db")
+              or self._find_file_like(manifest_db, "%Safari/History.db"))   # AppDomain on newer iOS
         conn = self._open_db(db)
         if not conn:
             res.error = t("err.not_found").format(name="Safari History.db")
@@ -729,7 +789,8 @@ class iOSBackupParser:
             for row in cur.fetchall():
                 ts = row["date"]
                 try:
-                    ts_str = datetime.datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d %H:%M:%S")
+                    ts_str = (datetime.datetime(1970, 1, 1) + datetime.timedelta(
+                        seconds=int(ts))).strftime("%Y-%m-%d %H:%M:%S")      # UTC like _ios_ts
                 except Exception:
                     ts_str = str(ts)
                 dur = row["duration"]
@@ -749,28 +810,43 @@ class iOSBackupParser:
             res.error = t("iosx.no_voicemail")
 
     def _do_wifi(self, res: iOSBackupResult, manifest_db: str):
-        plist_path = self._find_file(
-            manifest_db, "RootDomain",
-            "%Library/Preferences/com.apple.wifi.plist%",
-        )
         data: list[dict] = []
-        if plist_path:
+        found = False
+        for domain, pattern in (("SystemPreferencesDomain", "%com.apple.wifi-networks.plist"),
+                                ("SystemPreferencesDomain", "%com.apple.wifi.plist"),
+                                ("RootDomain", "%com.apple.wifi.plist")):
+            plist_path = self._find_file(manifest_db, domain, pattern)
+            if not plist_path:
+                continue
+            found = True
             try:
                 with open(plist_path, "rb") as f:
                     plist = plistlib.load(f)
-                for net in plist.get("List of known networks", []):
+                if "List of known networks" in plist:                 # iOS up to 13
+                    nets = plist["List of known networks"]
+                else:                                                 # iOS 14+: dict per network
+                    nets = [v for v in plist.values() if isinstance(v, dict)]
+                for net in nets:
+                    ssid = net.get("SSID_STR") or net.get("SSID") or ""
+                    if isinstance(ssid, bytes):
+                        ssid = ssid.decode("utf-8", "replace")
                     data.append({
-                        "ssid":              net.get("SSID_STR", ""),
-                        "security":          net.get("SecurityType", ""),
-                        "added":             str(net.get("AddedAt", "")),
-                        "last_used":         str(net.get("LastConnectedAt", "")),
+                        "ssid":      ssid,
+                        "security":  str(net.get("SecurityType", net.get("SupportedSecurityTypes", ""))),
+                        "added":     str(net.get("AddedAt", net.get("addedAt", ""))),
+                        "last_used": str(net.get("LastConnectedAt", net.get("lastJoined", ""))),
                     })
             except Exception as e:
                 res.error = str(e)
+            if data:
+                break
         res.data = data
         res.file_path = self._save_json("wifi_networks", data)
         res.count = len(data)
-        res.success = True
+        res.success = bool(data)
+        if not data and not res.error:
+            res.error = t("err.not_found").format(name="com.apple.wifi.plist") if not found \
+                else t("iosx.no_wifi")
 
     def _do_apps(self, res: iOSBackupResult, manifest_db: str):
         info_path = os.path.join(self.backup_path, "Info.plist")
@@ -1008,10 +1084,18 @@ class iOSBackupParser:
                 ORDER BY ZDATE DESC
             """)
             for row in cur.fetchall():
+                state = str(row["ZSTATE"] or "").strip().lower()
+                if state in ("send", "sent", "delivered", "seen", "pending", "failed"):
+                    from_me = t("val.yes")
+                elif state == "received":
+                    from_me = t("val.no")
+                else:
+                    from_me = state                      # unknown value: shown as it is
                 data.append({
                     "date":    self._ios_ts(row["ZDATE"]),
                     "body":    row["ZTEXT"] or "",
-                    "from_me": t("val.yes") if (row["ZSTATE"] or 0) else t("val.no"),
+                    "from_me": from_me,
+                    "state":   row["ZSTATE"] or "",
                 })
         except Exception as e:
             res.error = str(e)

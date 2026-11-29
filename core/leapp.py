@@ -498,11 +498,48 @@ def import_report(tool: str, report_dir: str, case_dir: str, input_path: str = "
         "imported": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "times": "UTC",
     }
-    doc.update(sections)
     fname = TOOLS[tool]["json"]
-    with open(os.path.join(case_dir, fname), "w", encoding="utf-8") as f:
+    path = os.path.join(case_dir, fname)
+    arts = [(k, len(v)) for k, v in sections.items()]          # this import only
+    # A case can be analysed from several inputs (root backup, user data tree...).
+    # Records of other imports already in the case are kept; importing the same
+    # input (or the same report folder) again replaces only its own records.
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = {}
+    if not isinstance(old, dict):
+        old = {}
+    imports = old.get("imports") or ([{"input": old.get("input", ""), "report": old.get("report", "")}]
+                                      if old else [])
+    report_of = {i.get("input", ""): i.get("report", "") for i in imports}
+    old_input = old.get("input", "")
+
+    def same_import(rec_input: str) -> bool:
+        return ((input_path and rec_input == input_path)
+                or os.path.normcase(report_of.get(rec_input, "")) == os.path.normcase(root))
+
+    merged: dict = {}
+    for k, v in old.items():
+        if isinstance(v, list):
+            kept = [r for r in v if isinstance(r, dict)
+                    and not same_import(r.get("_input", old_input))]
+            for r in kept:
+                r.setdefault("_input", old_input)
+            if kept:
+                merged[k] = kept
+    for k, v in sections.items():
+        for r in v:
+            if isinstance(r, dict):
+                r["_input"] = input_path
+        merged[k] = merged.get(k, []) + v
+    imports = [i for i in imports if not same_import(i.get("input", ""))]
+    imports.append({"input": input_path, "report": root})
+    doc["imports"] = imports
+    doc.update(merged)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1, default=str)
-    arts = [(k, len(v)) for k, v in sections.items()]
     return {"tool": doc["tool"], "file": fname, "report": root, "source": source,
             "artifacts": arts, "records": sum(n for _k, n in arts),
             "html": html_index(root)}

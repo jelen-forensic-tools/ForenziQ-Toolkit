@@ -136,3 +136,18 @@ def test_panel_run(tk_root, tmp_path):
     assert str(p._btn_html.cget("state")) == "normal"
     from core import settings
     assert settings.load()["aleapp_path"] == FAKE
+
+
+def test_second_input_is_merged_not_overwritten(tmp_path):
+    case, a, b = tmp_path / "case", tmp_path / "root_backup", tmp_path / "user_tree"
+    for d in (case, a, b):
+        d.mkdir()
+    _run(leapp.LeappRun("aleapp", FAKE, str(a), "fs", str(case)))
+    _run(leapp.LeappRun("aleapp", FAKE, str(b), "fs", str(case)))
+    doc = json.loads((case / "aleapp.json").read_text(encoding="utf-8"))
+    recs = [r for v in doc.values() if isinstance(v, list) for r in v]
+    assert {r["_input"] for r in recs} == {str(a), str(b)}
+    n = len(recs)
+    _run(leapp.LeappRun("aleapp", FAKE, str(b), "fs", str(case)))      # same input again
+    doc = json.loads((case / "aleapp.json").read_text(encoding="utf-8"))
+    assert len([r for v in doc.values() if isinstance(v, list) for r in v]) == n
